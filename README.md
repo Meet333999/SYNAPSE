@@ -173,6 +173,30 @@ src/
 
 ---
 
+## 🤝 Hybrid AI Architecture
+
+SYNAPSE now supports a hybrid decision pipeline:
+
+1. Real-time Binance market data (primary truth)
+2. Optional TFT FastAPI signal (`/predict`)
+3. Gemini reasoning layer for portfolio-aware recommendations
+
+This prevents over-reliance on either model inference or LLM-only opinions.
+
+## 🧩 FastAPI TFT Service
+
+Run the inference backend from:
+
+`backend/fastapi_tft`
+
+Set these env variables in the Next.js app when using the service:
+
+- `TFT_API_URL=http://127.0.0.1:8000`
+- `GEMINI_API_KEY=<analysis key>`
+- `GEMINI_CHAT_API_KEY=<chat key>`
+
+The frontend/server actions continue to work if TFT is unavailable; model output is treated as an optional weak signal.
+
 ## 📝 Notes
 
 - **Binance API**: No API key required for public market data endpoints

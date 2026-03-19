@@ -63,7 +63,7 @@ export default function ChatPage() {
               <h3 className="font-semibold text-sm">SYNAPSE AI</h3>
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="live-dot h-1.5 w-1.5 rounded-full bg-green-500" />
-                Powered by Gemini 1.5 Flash
+                Powered by Gemini Flash
               </div>
             </div>
           </div>
