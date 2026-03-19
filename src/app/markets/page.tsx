@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useRef, useState, useCallback } from "react"
-import { ArrowUpRight, ArrowDownRight, Search, TrendingUp } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
+import { ArrowUpRight, ArrowDownRight, Search, TrendingUp, ChevronRight } from "lucide-react"
 
 const ALL_COINS = [
   { symbol: "BTCUSDT", name: "Bitcoin", ticker: "BTC" },
@@ -36,6 +37,7 @@ function formatPrice(n: number) {
 }
 
 export default function MarketsPage() {
+  const router = useRouter()
   const [coins, setCoins] = useState<Record<string, CoinRow>>(() => {
     const init: Record<string, CoinRow> = {}
     ALL_COINS.forEach(c => {
@@ -116,13 +118,18 @@ export default function MarketsPage() {
               <th className="text-right px-5 py-3 font-medium cursor-pointer hover:text-foreground" onClick={() => toggleSort("volume")}>
                 Volume {sort === "volume" ? (sortDir === "desc" ? "↓" : "↑") : ""}
               </th>
+              <th className="w-8"></th>
             </tr>
           </thead>
           <tbody>
             {displayed.map((coin) => {
               const isUp = coin.change >= 0
               return (
-                <tr key={coin.symbol} className="border-b border-border/30 hover:bg-white/2 transition-colors">
+                <tr
+                  key={coin.symbol}
+                  onClick={() => router.push(`/markets/${coin.ticker.toLowerCase()}`)}
+                  className="border-b border-border/30 hover:bg-blue-600/5 transition-colors cursor-pointer group"
+                >
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-3">
                       <div className="h-8 w-8 rounded-full bg-blue-600/20 border border-blue-500/20 flex items-center justify-center text-xs font-bold text-blue-300">
@@ -151,6 +158,9 @@ export default function MarketsPage() {
                   </td>
                   <td className="px-5 py-4 text-right text-sm text-muted-foreground">
                     {coin.volume > 0 ? `$${coin.volume.toFixed(1)}M` : "–"}
+                  </td>
+                  <td className="px-2 py-4">
+                    <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-blue-400 transition-colors" />
                   </td>
                 </tr>
               )

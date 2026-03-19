@@ -12,6 +12,7 @@ import {
   LogOut,
   ChevronRight,
   TrendingUp,
+  GitCompareArrows,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/context/AuthContext"
@@ -21,6 +22,7 @@ const navigation = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard, badge: null },
   { name: "Portfolio", href: "/portfolio", icon: Briefcase, badge: null },
   { name: "Markets", href: "/markets", icon: TrendingUp, badge: null },
+  { name: "Compare", href: "/compare", icon: GitCompareArrows, badge: null },
   { name: "News", href: "/news", icon: Newspaper, badge: "Live" },
   { name: "AI Chat", href: "/chat", icon: MessageSquare, badge: "AI" },
   { name: "Settings", href: "/settings", icon: Settings, badge: null },

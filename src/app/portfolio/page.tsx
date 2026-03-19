@@ -3,9 +3,11 @@
 import { useState, useEffect, useCallback } from "react"
 import {
   Plus, Trash2, Edit3, TrendingUp, TrendingDown,
-  Brain, Zap, Target, Loader2, PieChart, RefreshCw, PackageOpen
+  Brain, Zap, Target, Loader2, PieChart, RefreshCw, PackageOpen, Download, FileText
 } from "lucide-react"
 import { analyzePortfolioAction, getPredictionAction, getInvestmentPlanAction } from "@/app/actions"
+import { PortfolioDonutChart } from "@/components/portfolio-donut"
+import { exportPortfolioCSV, exportPortfolioPDF } from "@/lib/export-portfolio"
 import { useAuth } from "@/context/AuthContext"
 import { db } from "@/lib/firebase"
 import {
@@ -231,6 +233,33 @@ export default function PortfolioPage() {
           </div>
         ))}
       </div>
+
+      {/* Donut Chart + Export */}
+      {assets.length > 0 && (
+        <div className="grid md:grid-cols-2 gap-4">
+          <PortfolioDonutChart assets={assets} />
+          <div className="rounded-2xl border border-border/60 p-5 flex flex-col justify-center" style={{ background: "hsl(222, 47%, 13%)" }}>
+            <h3 className="font-semibold text-sm mb-1">Export Portfolio</h3>
+            <p className="text-xs text-muted-foreground mb-5">Download your portfolio data as a report.</p>
+            <div className="flex flex-col gap-3">
+              <button onClick={() => exportPortfolioCSV(assets)} className="flex items-center gap-2 px-4 py-3 rounded-xl border border-border hover:border-green-500/40 hover:bg-green-600/5 text-sm font-medium transition-all group">
+                <Download className="h-4 w-4 text-green-400" />
+                <div className="text-left flex-1">
+                  <p className="text-foreground">Export as CSV</p>
+                  <p className="text-[10px] text-muted-foreground">Spreadsheet format — open in Excel, Google Sheets</p>
+                </div>
+              </button>
+              <button onClick={() => exportPortfolioPDF(assets)} className="flex items-center gap-2 px-4 py-3 rounded-xl border border-border hover:border-blue-500/40 hover:bg-blue-600/5 text-sm font-medium transition-all group">
+                <FileText className="h-4 w-4 text-blue-400" />
+                <div className="text-left flex-1">
+                  <p className="text-foreground">Export as PDF</p>
+                  <p className="text-[10px] text-muted-foreground">Printable report with charts and summary</p>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Best / Worst */}
       {assets.length >= 2 && (
