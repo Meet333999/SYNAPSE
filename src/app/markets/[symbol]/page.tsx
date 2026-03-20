@@ -13,7 +13,7 @@ import {
 import { useAuth } from "@/context/AuthContext"
 import { db } from "@/lib/firebase"
 import { collection, addDoc, deleteDoc, doc, getDocs, query, where, serverTimestamp } from "firebase/firestore"
-import { getChatResponseAction } from "@/app/actions"
+import { analyzeCoinWithOllamaAction, type CoinAnalysisResult } from "@/app/actions"
 
 // ── Coin metadata ──────────────────────────────────────────────────────────
 const COIN_META: Record<string, {
@@ -150,7 +150,7 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
   const [timeFilter, setTimeFilter] = useState("1D")
   const [chartData, setChartData] = useState<any[]>([])
   const [isWatched, setIsWatched] = useState(false)
-  const [aiInsight, setAiInsight] = useState("")
+  const [aiInsight, setAiInsight] = useState<CoinAnalysisResult | string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -202,16 +202,17 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
   }
 
   const analyzeWithAI = async () => {
-    if (!meta) return
+    if (!meta || price === 0) return
     setAnalyzing(true)
-    const prompt = `Give a brief, professional analysis of ${meta.name} (${ticker}) at the current price of ${formatPrice(price)}. Include:
-1. Current market position (1-2 sentences)
-2. Key support and resistance levels
-3. Short-term outlook (1-2 weeks)
-4. Long-term potential
-5. Risk rating (Low/Medium/High) with reason
-Keep it concise and data-driven.`
-    const result = await getChatResponseAction(prompt, [])
+    const result = await analyzeCoinWithOllamaAction({
+      symbol: ticker,
+      name: meta.name,
+      price,
+      change,
+      high,
+      low,
+      volume,
+    })
     setAiInsight(result)
     setAnalyzing(false)
   }
@@ -440,8 +441,49 @@ Keep it concise and data-driven.`
           <div className="flex items-center gap-2 mb-4">
             <Brain className="h-5 w-5 text-purple-400" />
             <h3 className="font-semibold text-purple-300">AI Analysis — {meta.name}</h3>
+            <span className="text-xs text-muted-foreground border border-border px-2 py-0.5 rounded-full ml-auto">Ollama · llama3.1:8b</span>
           </div>
-          <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">{aiInsight}</p>
+          {typeof aiInsight === "string" ? (
+            <p className="text-sm text-red-400">{aiInsight}</p>
+          ) : (
+            <div className="space-y-4">
+              {/* Trend / Momentum / Risk badges */}
+              <div className="flex flex-wrap gap-2">
+                <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                  aiInsight.trend?.toLowerCase().includes("bull") ? "bg-green-500/15 border-green-500/30 text-green-400" :
+                  aiInsight.trend?.toLowerCase().includes("bear") ? "bg-red-500/15 border-red-500/30 text-red-400" :
+                  "bg-yellow-500/15 border-yellow-500/30 text-yellow-400"
+                }`}>
+                  📈 {aiInsight.trend}
+                </span>
+                <span className="px-3 py-1 rounded-full text-xs font-bold border bg-blue-500/15 border-blue-500/30 text-blue-400">
+                  ⚡ {aiInsight.momentum}
+                </span>
+                <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                  aiInsight.risk?.toLowerCase().includes("low") ? "bg-green-500/15 border-green-500/30 text-green-400" :
+                  aiInsight.risk?.toLowerCase().includes("high") ? "bg-red-500/15 border-red-500/30 text-red-400" :
+                  "bg-yellow-500/15 border-yellow-500/30 text-yellow-400"
+                }`}>
+                  🛡 Risk: {aiInsight.risk}
+                </span>
+                <span className="px-3 py-1 rounded-full text-xs font-bold border bg-purple-500/15 border-purple-500/30 text-purple-400 ml-auto">
+                  Confidence: {aiInsight.confidence}
+                </span>
+              </div>
+
+              {/* Outlook sections */}
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
+                  <p className="text-xs font-semibold text-muted-foreground mb-2">📅 Short-Term Outlook (1-2 weeks)</p>
+                  <p className="text-sm text-foreground/80 leading-relaxed">{aiInsight.short_term_outlook}</p>
+                </div>
+                <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
+                  <p className="text-xs font-semibold text-muted-foreground mb-2">🔭 Long-Term Outlook (1-3 months)</p>
+                  <p className="text-sm text-foreground/80 leading-relaxed">{aiInsight.long_term_outlook}</p>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

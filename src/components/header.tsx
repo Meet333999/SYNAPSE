@@ -3,7 +3,9 @@
 import { useState, useEffect, useRef } from "react"
 import { useTheme } from "next-themes"
 import { useRouter } from "next/navigation"
-import { Sun, Moon, Bell, Search, X, TrendingUp, TrendingDown } from "lucide-react"
+import { Sun, Moon, Search, X, TrendingUp, TrendingDown, Menu } from "lucide-react"
+import { NotificationBell, ToastContainer } from "@/components/notification-panel"
+import { type NotificationAlert } from "@/hooks/useNotifications"
 
 const ALL_COINS = [
   { symbol: "BTCUSDT", name: "Bitcoin", ticker: "BTC" },
@@ -25,9 +27,17 @@ const ALL_COINS = [
 
 interface HeaderProps {
   title: string
+  onMenuClick?: () => void
+  notifications?: {
+    alerts: NotificationAlert[]
+    unreadCount: number
+    onMarkAllRead: () => void
+    onDismiss: (id: string) => void
+    onClearAll: () => void
+  }
 }
 
-export function Header({ title }: HeaderProps) {
+export function Header({ title, onMenuClick, notifications }: HeaderProps) {
   const { theme, setTheme } = useTheme()
   const router = useRouter()
   const [searchOpen, setSearchOpen] = useState(false)
@@ -103,9 +113,21 @@ export function Header({ title }: HeaderProps) {
 
   return (
     <>
-      <header className="sticky top-0 z-30 h-16 flex items-center justify-between px-6 border-b border-border/60 bg-background/80 backdrop-blur-md">
-        <div className="flex items-center gap-4">
-          <h1 className="text-lg font-semibold text-foreground">{title}</h1>
+      {/* Toast Notifications */}
+      {notifications && (
+        <ToastContainer alerts={notifications.alerts} onDismiss={notifications.onDismiss} />
+      )}
+      <header className="sticky top-0 z-30 h-16 flex items-center justify-between px-4 md:px-6 border-b border-border/60 bg-background/80 backdrop-blur-md">
+        <div className="flex items-center gap-3">
+          {/* Hamburger - mobile only */}
+          <button
+            onClick={onMenuClick}
+            className="md:hidden p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+            aria-label="Open menu"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <h1 className="text-lg font-semibold text-foreground truncate">{title}</h1>
         </div>
 
         <div className="flex items-center gap-2">
@@ -133,10 +155,15 @@ export function Header({ title }: HeaderProps) {
           </button>
 
           {/* Notification Bell */}
-          <button className="relative p-2 rounded-lg hover:bg-secondary/80 text-muted-foreground hover:text-foreground transition-colors">
-            <Bell className="h-4 w-4" />
-            <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-blue-500" />
-          </button>
+          {notifications ? (
+            <NotificationBell
+              alerts={notifications.alerts}
+              unreadCount={notifications.unreadCount}
+              onMarkAllRead={notifications.onMarkAllRead}
+              onDismiss={notifications.onDismiss}
+              onClearAll={notifications.onClearAll}
+            />
+          ) : null}
         </div>
       </header>
 

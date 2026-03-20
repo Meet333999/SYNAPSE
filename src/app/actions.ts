@@ -1,10 +1,24 @@
 "use server"
 
 import { GoogleGenerativeAI } from "@google/generative-ai"
+import { callOllama, callOllamaJSON, extractJSON, formatOllamaError } from "@/services/ollama"
 
-const GEMINI_ANALYSIS_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
-const GEMINI_CHAT_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
+// Priority model list — tried in order per key
+const GEMINI_MODELS = ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]
 const tftApiBase = process.env.TFT_API_URL || "http://127.0.0.1:8000"
+
+// ── Gemini response cache (Task 3) ────────────────────────────────────────────
+const geminiCache = new Map<string, { result: string; expiresAt: number }>()
+const GEMINI_CACHE_TTL = 10 * 60 * 1000 // 10 minutes
+
+function geminiCacheKey(prompt: string): string {
+  let hash = 0
+  for (let i = 0; i < Math.min(prompt.length, 512); i++) {
+    hash = (hash << 5) - hash + prompt.charCodeAt(i)
+    hash |= 0
+  }
+  return `g_${hash}`
+}
 
 type MarketRegime = "bull" | "bear" | "sideways"
 
@@ -27,7 +41,7 @@ type TftPredictResponse = {
   timestamp: string
 }
 
-type GeminiValidationResult = {
+type OllamaValidationResult = {
   isAccurate: boolean
   confidence: number
   reason: string
@@ -67,62 +81,154 @@ type HybridInsightOutput = {
   confidenceLevel: "low" | "medium" | "high"
 }
 
+export type PortfolioAnalysisResult = {
+  overall_health: string
+  risk_level: "low" | "medium" | "high"
+  key_risks: string[]
+  diversification_score: string
+  recommendations: string[]
+  rebalancing_plan: string
+  confidence: string
+}
+
+export type CoinAnalysisResult = {
+  trend: string
+  momentum: string
+  risk: string
+  short_term_outlook: string
+  long_term_outlook: string
+  confidence: string
+}
+
+export type ChatResponseResult = {
+  title: string
+  key_insights: string[]
+  explanation: string
+  suggestions: string[]
+}
+
+export type InvestmentPlanResult = {
+  allocation: Array<{ coin: string; percentage: number }>
+  strategy: string
+  entry_plan: string
+  exit_plan: string
+  risk_management: string
+  timeline: string
+  confidence: string
+}
+
+export type CoinComparisonResult = {
+  summary: string
+  best_coin: string
+  worst_coin: string
+  volatility_comparison: string
+  liquidity_analysis: string
+  recommendation: string
+}
+
+export type ForecastResult = {
+  symbol: string
+  trend: string
+  confidence: number
+  horizon: string
+  targetPrice: string
+  model: string
+  quantiles?: { low: number[]; high: number[] }
+  timestamp?: string
+  modelAvailable: boolean
+  validationReason?: string
+  status?: "valid" | "fallback"
+  reasoning?: string
+}
+
 function clamp01(v: number) {
   if (Number.isNaN(v)) return 0
   return Math.min(1, Math.max(0, v))
 }
 
-function parseJsonObject<T>(text: string): T | null {
-  const start = text.indexOf("{")
-  const end = text.lastIndexOf("}")
-  if (start === -1 || end === -1 || end <= start) return null
-  try {
-    return JSON.parse(text.slice(start, end + 1)) as T
-  } catch {
-    return null
-  }
-}
+// ────────────────────────────────────────────────────────────────────────────
+// Gemini helpers (kept for chatbot & investment planner)
+// ────────────────────────────────────────────────────────────────────────────
 
+/** Try every key × every model until one succeeds */
 async function callGeminiWithFallback(
-  apiKey: string,
+  apiKeys: string[],
   models: string[],
-  prompt: string
+  prompt: string,
+  useCache = true
 ): Promise<string> {
-  if (!apiKey) {
-    throw new Error("Gemini API key is missing")
+  const validKeys = apiKeys.filter(Boolean)
+  if (validKeys.length === 0) throw new Error("No Gemini API keys configured")
+
+  // Cache check
+  const cacheKey = geminiCacheKey(prompt)
+  if (useCache) {
+    const hit = geminiCache.get(cacheKey)
+    if (hit && hit.expiresAt > Date.now()) return hit.result
   }
-  const client = new GoogleGenerativeAI(apiKey)
+
   let lastError = "Unknown Gemini error"
 
-  for (const modelName of models) {
-    try {
-      const model = client.getGenerativeModel({ model: modelName })
-      const result = await model.generateContent(prompt)
-      const text = result.response.text()
-      if (text && text.trim()) return text
-      lastError = `Empty Gemini response from ${modelName}`
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : "Gemini request failed"
+  for (const apiKey of validKeys) {
+    const client = new GoogleGenerativeAI(apiKey)
+    for (const modelName of models) {
+      try {
+        const model  = client.getGenerativeModel({ model: modelName })
+        const result = await model.generateContent(prompt)
+        const text   = result.response.text()
+        if (text && text.trim()) {
+          if (useCache) geminiCache.set(cacheKey, { result: text, expiresAt: Date.now() + GEMINI_CACHE_TTL })
+          return text
+        }
+        lastError = `Empty response from ${modelName}`
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : "request failed"
+        // If quota / auth error on this key, skip to next key immediately
+        if (msg.includes("429") || msg.includes("quota") || msg.includes("API_KEY") || msg.includes("invalid")) {
+          lastError = msg
+          break // break inner loop, try next key
+        }
+        lastError = msg
+      }
     }
   }
   throw new Error(lastError)
 }
 
-async function generateAnalysisText(prompt: string): Promise<string> {
-  return await callGeminiWithFallback(
+function formatGeminiFailureMessage(errMessage: string) {
+  const m = errMessage.toLowerCase()
+  if (m.includes("429") || m.includes("quota") || m.includes("too many requests")) {
+    return "⚠ Gemini free-tier quota exceeded. Try again in a bit."
+  }
+  if (m.includes("api key") || m.includes("invalid")) {
+    return "⚠ Gemini API key rejected. Check the key and that it has access to the requested model(s)."
+  }
+  return "⚠ Gemini request failed. Please try again later."
+}
+
+// All 3 Gemini API keys — tried in order
+function geminiKeys(): string[] {
+  return [
+    process.env.GEMINI_API_KEY_1 || "",
+    process.env.GEMINI_API_KEY_2 || "",
+    process.env.GEMINI_API_KEY_3 || "",
+    // Legacy fallback keys
+    process.env.GEMINI_CHAT_API_KEY || "",
     process.env.GEMINI_API_KEY || "",
-    GEMINI_ANALYSIS_MODELS,
-    prompt
-  )
+  ].filter(Boolean)
+}
+
+async function generateAnalysisText(prompt: string): Promise<string> {
+  return callGeminiWithFallback(geminiKeys(), GEMINI_MODELS, prompt)
 }
 
 async function generateChatText(prompt: string): Promise<string> {
-  return await callGeminiWithFallback(
-    process.env.GEMINI_CHAT_API_KEY || process.env.GEMINI_API_KEY || "",
-    GEMINI_CHAT_MODELS,
-    prompt
-  )
+  return callGeminiWithFallback(geminiKeys(), GEMINI_MODELS, prompt)
 }
+
+// ────────────────────────────────────────────────────────────────────────────
+// Binance helpers
+// ────────────────────────────────────────────────────────────────────────────
 
 async function fetchRecentKlines(symbol: string, limit = 72): Promise<TftInputPoint[]> {
   const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1h&limit=${limit}`
@@ -162,111 +268,217 @@ async function callTftPredict(symbol: string, points: TftInputPoint[]): Promise<
   return await res.json() as TftPredictResponse
 }
 
-export async function analyzePortfolioAction(portfolioData: unknown) {
+// ────────────────────────────────────────────────────────────────────────────
+// TASK 1: Chatbot (Gemini, structured output)
+// ────────────────────────────────────────────────────────────────────────────
+
+export async function getChatResponseAction(
+  message: string,
+  history: { role: string; content: string }[] = []
+): Promise<ChatResponseResult | string> {
+  const historyText = history.slice(-6).map(h => `${h.role === "user" ? "User" : "AI"}: ${h.content}`).join("\n")
+
+  const prompt = `You are SYNAPSE AI, a Senior Crypto Market Analyst and Investment Strategist. 
+You provide deep, data-driven insights with a professional, balanced tone.
+
+User question: ${message}
+${historyText ? `Previous context:\n${historyText}` : ""}
+
+Return ONLY valid JSON in this exact structure:
+{
+  "title": "A sharp, specific title for this analysis (min 4 words)",
+  "key_insights": [
+    "Technical insight: Detail the current price action and indicators (RSI, MACD etc.) if relevant.",
+    "Fundamental insight: Mention project news, tokenomics, or macro-environment.",
+    "On-chain/Market insight: Liquidity, volume, or whale movement context."
+  ],
+  "explanation": "A professional 3-4 sentence analysis. Connect the dots between different data points. Avoid generic statements; focus on 'why' behind the market move.",
+  "suggestions": [
+    "Short-term actionable step (e.g. 'Wait for retest of $X.XX')",
+    "Long-term consideration or risk mitigation strategy"
+  ]
+}
+
+Rules:
+- Be sophisticated. Don't just list facts; interpret them.
+- Use bullet-friendly, professional language.
+- If the question is off-topic, provide a brief, professional transition back to crypto intelligence.
+- Back claims with data context (e.g., 'trading 20% below 50-day EMA').`
+
   try {
-    const prompt = `You are a crypto financial advisor. Analyze this portfolio and provide:
-1. Overall portfolio health (1 paragraph)
-2. Top 3 risks
-3. Diversification suggestions
-4. One key recommendation
-
-Portfolio: ${JSON.stringify(portfolioData, null, 2)}
-
-Be concise, professional, and use clear bullet points.`
-    return await generateAnalysisText(prompt)
-  } catch {
-    return "⚠ AI analysis unavailable. Check your Gemini API key configuration."
+    const text = await generateChatText(prompt)
+    const parsed = extractJSON<ChatResponseResult>(text)
+    if (parsed && parsed.title && Array.isArray(parsed.key_insights)) return parsed
+    // Fallback: return raw text if JSON parse fails
+    return text
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    console.error("getChatResponseAction failed:", msg)
+    return formatGeminiFailureMessage(msg)
   }
 }
 
-export async function getInvestmentPlanAction(budget: number, risk: string, duration: string) {
+// ────────────────────────────────────────────────────────────────────────────
+// TASK 2: Portfolio Analysis (Ollama)
+// ────────────────────────────────────────────────────────────────────────────
+
+export async function analyzePortfolioWithOllamaAction(
+  portfolioData: unknown
+): Promise<PortfolioAnalysisResult | string> {
+  const prompt = `You are an expert Crypto Risk Manager and Portfolio Quantitative Analyst. 
+Analyze this user's crypto portfolio for health, risk, and optimization opportunities.
+
+Portfolio Content: ${JSON.stringify(portfolioData)}
+
+Return ONLY valid JSON in this exact schema:
+{
+  "overall_health": "A detailed 2-3 sentence summary of the portfolio's current state relative to the market phase.",
+  "risk_level": "low|medium|high",
+  "key_risks": [
+    "Specific coin-related risk (e.g., high concentration in SOL)",
+    "Sector/Macro risk (e.g., exposure to over-leveraged DeFi protocols)",
+    "Liquidity or volatility risk note"
+  ],
+  "diversification_score": "X/10 (with brief justification)",
+  "recommendations": [
+    "Strategic buy/sell/hodl suggestion with specific reasoning",
+    "Asset to consider adding based on current gaps",
+    "Hedging or rebalancing suggestion"
+  ],
+  "rebalancing_plan": "A detailed 2-3 sentence plan for achieving an optimal asset mix based on current market trends.",
+  "confidence": "XX% (based on asset history and current data availability)"
+}
+
+Rules:
+- Professional tone.
+- Be specific about the assets provided in the data.
+- Interpret the weights (percentages) intelligently.`
+
   try {
-    const prompt = `You are a crypto investment strategist. Create an investment plan for:
-- Budget: $${budget}
-- Risk Level: ${risk}
-- Duration: ${duration}
-
-Provide:
-1. Recommended coin allocation (with percentages that add up to 100%)
-2. Entry strategy
-3. Exit/take-profit targets
-4. Risk warning
-
-Be specific and concise.`
-    return await generateAnalysisText(prompt)
-  } catch {
-    return "⚠ Investment planner unavailable. Check your Gemini API key."
+    const result = await callOllamaJSON<PortfolioAnalysisResult>(prompt)
+    if (
+      result &&
+      result.overall_health &&
+      (result.risk_level === "low" || result.risk_level === "medium" || result.risk_level === "high")
+    ) {
+      return result
+    }
+    return "⚠ Could not parse AI analysis. The model returned an unexpected format."
+  } catch (e) {
+    console.error("analyzePortfolioWithOllamaAction failed:", e)
+    return formatOllamaError(e)
   }
 }
 
-async function validateModelPredictionWithGemini(params: {
+// Keep old Gemini-based action for watchlist analysis (still used on dashboard)
+export async function analyzePortfolioAction(portfolioData: unknown): Promise<string> {
+  try {
+    const prompt = `You are a Senior Crypto Investment Advisor. Perform a professional analysis on the following watchlist/portfolio assets.
+
+Assets Data: ${JSON.stringify(portfolioData, null, 2)}
+
+Provide your response in this structured format:
+1. EXECUTIVE SUMMARY: A detailed paragraph on the current health, performance, and narrative of these assets (min 40 words).
+2. TOP 3 STRATEGIC RISKS: Specific, non-generic risks regarding these specific symbols and their correlations.
+3. DIVERSIFICATION ANALYSIS: Professional insight into whether this mix is optimized for the current market cycle (bull/bear/accumulation).
+4. PRIMARY STRATEGIC RECOMMENDATION: A well-reasoned actionable plan for the next 4-8 weeks.
+
+Requirements:
+- Use sophisticated terminology (e.g., Drawdown, Sharpe Ratio, Resistance Levels, Liquidity Depth).
+- Be data-heavy. Mentions prices or percentage changes found in the data where possible.
+- DISCLOSURE: State clearly that this is an AI-generated analysis.`
+    return await generateAnalysisText(prompt)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    console.error("analyzePortfolioAction failed:", msg)
+    return formatGeminiFailureMessage(msg)
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// TASK 3: TFT + PELT + LLM Hybrid Forecast (Ollama)
+// ────────────────────────────────────────────────────────────────────────────
+
+async function validateModelPredictionWithOllama(params: {
   symbol: string
   currentPrice: number
   recentCloses: number[]
   modelPrediction: TftPredictResponse
-}): Promise<GeminiValidationResult> {
+}): Promise<OllamaValidationResult> {
   const lastModelPrice =
     params.modelPrediction.prediction[params.modelPrediction.prediction.length - 1] ?? params.currentPrice
-  const prompt = `You are validating a crypto price forecast.
-Return ONLY JSON in this format:
+
+  const prompt = `You are a Crypto Forecast Validation Engine. 
+Critically evaluate the following model-generated price prediction against current price action and recent history.
+
+Symbol Context: ${params.symbol}
+Live Price: ${params.currentPrice}
+Model's Estimated Trend: ${params.modelPrediction.trend}
+Model's Self-Reported Confidence: ${params.modelPrediction.confidence}
+Recent Hourly Closes: ${JSON.stringify(params.recentCloses.slice(-8))}
+
+Return ONLY valid JSON in this exact schema:
 {
-  "isAccurate": true/false,
-  "confidence": 0 to 1,
-  "reason": "short explanation",
-  "fallbackTrend": "BULLISH" | "BEARISH" | "NEUTRAL",
-  "fallbackTargetPrice": number
+  "isAccurate": boolean (based on if the model trend aligns with recent momentum),
+  "confidence": float (0.0 to 1.0, your own assessment of the model's prediction),
+  "reason": "A sophisticated 2-sentence technical evaluation. Mention EMA alignment, RSI overextensions, or price levels if applicable.",
+  "fallbackTrend": "BULLISH|BEARISH|NEUTRAL",
+  "fallbackTargetPrice": number (Professional conservative target based on support/resistance)
 }
 
 Rules:
-- Never claim certainty.
-- Be conservative and risk-aware.
-- If model forecast looks unstable or unrealistic vs recent price behavior, set isAccurate=false.
+- Be skeptical of low-confidence model outputs.
+- If the model predicts a huge jump but recent closes are flat, penalize the accuracy score.`
 
-Inputs:
-symbol=${params.symbol}
-currentPrice=${params.currentPrice}
-recentCloses=${JSON.stringify(params.recentCloses)}
-modelTrend=${params.modelPrediction.trend}
-modelConfidence=${params.modelPrediction.confidence}
-modelPrediction=${JSON.stringify(params.modelPrediction.prediction)}
-modelLowQ=${JSON.stringify(params.modelPrediction.quantiles.low)}
-modelHighQ=${JSON.stringify(params.modelPrediction.quantiles.high)}`
-
-  const text = await generateAnalysisText(prompt)
-  const parsed = parseJsonObject<GeminiValidationResult>(text)
-  if (!parsed) {
+  try {
+    const parsed = await callOllamaJSON<OllamaValidationResult>(prompt)
+    if (!parsed) {
+      return {
+        isAccurate: false,
+        confidence: 0.4,
+        reason: "Could not validate model output — AI parser returned no result.",
+        fallbackTrend: "NEUTRAL",
+        fallbackTargetPrice: params.currentPrice,
+      }
+    }
+    return {
+      isAccurate: Boolean(parsed.isAccurate),
+      confidence: clamp01(Number(parsed.confidence) || 0.4),
+      reason: parsed.reason || "No reason provided",
+      fallbackTrend:
+        parsed.fallbackTrend === "BULLISH" || parsed.fallbackTrend === "BEARISH" || parsed.fallbackTrend === "NEUTRAL"
+          ? parsed.fallbackTrend
+          : "NEUTRAL",
+      fallbackTargetPrice:
+        typeof parsed.fallbackTargetPrice === "number" && Number.isFinite(parsed.fallbackTargetPrice)
+          ? parsed.fallbackTargetPrice
+          : params.currentPrice,
+    }
+  } catch (e) {
+    console.error("validateModelPredictionWithOllama failed:", e)
+    const fallbackTrend =
+      params.modelPrediction.trend === "bullish"
+        ? "BULLISH"
+        : params.modelPrediction.trend === "bearish"
+          ? "BEARISH"
+          : "NEUTRAL"
     return {
       isAccurate: false,
-      confidence: 0.4,
-      reason: "Could not validate model output via Gemini JSON parser.",
-      fallbackTrend: "NEUTRAL",
-      fallbackTargetPrice: params.currentPrice,
+      confidence: 0.3,
+      reason: formatOllamaError(e),
+      fallbackTrend,
+      fallbackTargetPrice: lastModelPrice,
     }
   }
-
-  const normalized: GeminiValidationResult = {
-    isAccurate: Boolean(parsed.isAccurate),
-    confidence: clamp01(parsed.confidence),
-    reason: parsed.reason || "No reason provided",
-    fallbackTrend:
-      parsed.fallbackTrend === "BULLISH" || parsed.fallbackTrend === "BEARISH" || parsed.fallbackTrend === "NEUTRAL"
-        ? parsed.fallbackTrend
-        : "NEUTRAL",
-    fallbackTargetPrice:
-      typeof parsed.fallbackTargetPrice === "number" && Number.isFinite(parsed.fallbackTargetPrice)
-        ? parsed.fallbackTargetPrice
-        : params.currentPrice,
-  }
-  return normalized
 }
 
-export async function getPredictionAction(symbol: string, currentPrice: number) {
+export async function getPredictionAction(symbol: string, currentPrice: number): Promise<ForecastResult> {
   const cleanSymbol = symbol.toUpperCase().endsWith("USDT") ? symbol.toUpperCase() : `${symbol.toUpperCase()}USDT`
   try {
     const points = await fetchRecentKlines(cleanSymbol)
     const prediction = await callTftPredict(cleanSymbol, points)
     const recentCloses = points.map((p) => p.close).slice(-48)
-    const validation = await validateModelPredictionWithGemini({
+    const validation = await validateModelPredictionWithOllama({
       symbol: cleanSymbol,
       currentPrice,
       recentCloses,
@@ -285,47 +497,55 @@ export async function getPredictionAction(symbol: string, currentPrice: number) 
       confidence: Math.round(clamp01(finalConfidence) * 100),
       horizon: "24h forecast window",
       targetPrice: Number.isFinite(finalTarget) ? finalTarget.toFixed(2) : currentPrice.toFixed(2),
-      model: useModel ? "TFT+GeminiValidated" : "GeminiFallback",
+      model: useModel ? "TFT+OllamaValidated" : "OllamaFallback",
       quantiles: prediction.quantiles,
       timestamp: prediction.timestamp,
       modelAvailable: useModel,
       validationReason: validation.reason,
+      status: useModel ? "valid" : "fallback",
     }
   } catch {
+    // Full fallback via Ollama
     try {
-      const fallbackPrompt = `Provide a cautious crypto directional forecast in JSON only:
+      const prompt = `You are a cautious crypto analyst. Return ONLY valid JSON.
+
+JSON schema:
 {
-  "trend": "BULLISH" | "BEARISH" | "NEUTRAL",
+  "trend": "BULLISH" or "BEARISH" or "NEUTRAL",
   "targetPrice": number,
-  "confidence": 0 to 1,
-  "reason": "short"
+  "confidence": number between 0 and 1,
+  "reason": "2 sentence explanation"
 }
 
 symbol=${cleanSymbol}
 currentPrice=${currentPrice}
-Use uncertainty-aware language and avoid overconfidence.`
-      const text = await generateAnalysisText(fallbackPrompt)
-      const parsed = parseJsonObject<{
+
+Be conservative. Return ONLY the JSON.`
+
+      const parsed = await callOllamaJSON<{
         trend: "BULLISH" | "BEARISH" | "NEUTRAL"
         targetPrice: number
         confidence: number
         reason: string
-      }>(text)
+      }>(prompt)
+
       if (parsed) {
         return {
           symbol: cleanSymbol.replace("USDT", ""),
-          trend: parsed.trend,
-          confidence: Math.round(clamp01(parsed.confidence) * 100),
+          trend: parsed.trend || "NEUTRAL",
+          confidence: Math.round(clamp01(parsed.confidence || 0.3) * 100),
           horizon: "24h forecast window",
           targetPrice: Number.isFinite(parsed.targetPrice) ? parsed.targetPrice.toFixed(2) : currentPrice.toFixed(2),
-          model: "GeminiFallback",
+          model: "OllamaFallback",
           modelAvailable: false,
-          reason: parsed.reason || "TFT unavailable; using Gemini cautious fallback.",
+          validationReason: parsed.reason || "TFT unavailable; using Ollama cautious fallback.",
+          status: "fallback",
         }
       }
     } catch {
-      // Fall through to static safe fallback.
+      // Fall through to static safe fallback
     }
+
     return {
       symbol: cleanSymbol.replace("USDT", ""),
       trend: "NEUTRAL",
@@ -334,10 +554,178 @@ Use uncertainty-aware language and avoid overconfidence.`
       targetPrice: currentPrice.toFixed(2),
       model: "Unavailable",
       modelAvailable: false,
-      reason: "TFT and Gemini prediction unavailable. Using real-time market data only.",
+      validationReason: "TFT and AI prediction unavailable. Using real-time market data only.",
+      status: "fallback",
     }
   }
 }
+
+// ────────────────────────────────────────────────────────────────────────────
+// TASK 4: Coin Comparison (Ollama)
+// ────────────────────────────────────────────────────────────────────────────
+
+export async function compareCoinAnalysisAction(
+  coins: Array<{
+    symbol: string
+    price: number
+    change: number
+    high: number
+    low: number
+    volume: number
+  }>
+): Promise<CoinComparisonResult | string> {
+  const prompt = `Compare these crypto coins. Reply with ONLY this JSON:
+{"summary":"2 sentences","best_coin":"SYM - 1 reason","worst_coin":"SYM - 1 reason","volatility_comparison":"1 sentence","liquidity_analysis":"1 sentence","recommendation":"1 sentence"}
+
+Coins: ${JSON.stringify(coins)}`
+
+  try {
+    const result = await callOllamaJSON<CoinComparisonResult>(prompt)
+    if (result && result.summary && result.best_coin) return result
+    return "⚠ Could not parse coin comparison analysis."
+  } catch (e) {
+    console.error("compareCoinAnalysisAction failed:", e)
+    return formatOllamaError(e)
+  }
+}
+
+// ── Fallback allocation strategies (Task 1) ───────────────────────────────────
+function buildFallbackPlan(budget: number, risk: string, duration: string): InvestmentPlanResult {
+  const r = risk.toLowerCase()
+  type AllocItem = { coin: string; percentage: number }
+  const allocations: Record<string, AllocItem[]> = {
+    low:         [{ coin: "BTC", percentage: 50 }, { coin: "ETH", percentage: 30 }, { coin: "USDT", percentage: 20 }],
+    moderate:    [{ coin: "BTC", percentage: 40 }, { coin: "ETH", percentage: 35 }, { coin: "SOL", percentage: 25 }],
+    high:        [{ coin: "SOL", percentage: 40 }, { coin: "LINK", percentage: 30 }, { coin: "MATIC", percentage: 30 }],
+    aggressive:  [{ coin: "SOL", percentage: 30 }, { coin: "AVAX", percentage: 25 }, { coin: "MATIC", percentage: 25 }, { coin: "LINK", percentage: 20 }],
+  }
+  const key = r.includes("low") ? "low" : r.includes("moderate") ? "moderate" : r.includes("high") ? "high" : "aggressive"
+  const allocation = allocations[key] ?? allocations.moderate
+
+  const strategies: Record<string, string> = {
+    low:        "Capital preservation with BTC/ETH as blue-chip holdings and USDT as stability anchor.",
+    moderate:   "Balanced growth mix. BTC/ETH as core, SOL for upside potential.",
+    high:       "Growth-focused with higher-beta assets. Suitable for investors comfortable with 40–60% drawdowns.",
+    aggressive: "High-risk/high-reward multi-cap mix. Only deploy capital you can afford to lose entirely.",
+  }
+  const entryPlans: Record<string, string> = {
+    low:       "DCA over 4–8 weeks. Buy weekly installments to reduce timing risk.",
+    moderate:  "DCA over 3–6 weeks. Enter 50% now, 50% over next 4 weeks.",
+    high:      "Enter 30% immediately on confirmed support, remainder on dips.",
+    aggressive:"Split entry: 25% now, 25% on 10% dip, 50% reserve for deeper corrections.",
+  }
+  const exitPlans: Record<string, string> = {
+    low:       "Take 20% profits at +30%, another 30% at +60%. Hold remainder long term.",
+    moderate:  "Take partial profits at +40%, +80%, +150% levels.",
+    high:      "Trail stop at 20% below all-time-high. Take 50% profits at 2x.",
+    aggressive:"Aggressive profit-taking: 30% at 2x, 30% at 4x, let 40% ride.",
+  }
+  const riskNotes: Record<string, string> = {
+    low:       "Set stop-loss at -15% below entry. Max position size 5% of net worth.",
+    moderate:  "Stop-loss at -20%. Never invest more than 15–20% of liquid savings.",
+    high:      "Stop-loss at -25%. Crypto can drop 80–90% in bear markets.",
+    aggressive:"Highest risk tier. Expect extreme volatility. Use only disposable capital.",
+  }
+
+  const totalUSD = budget
+  return {
+    allocation: allocation.map(a => ({ ...a })),
+    strategy: strategies[key],
+    entry_plan: `${entryPlans[key]} Total deployment: $${totalUSD.toLocaleString()}.`,
+    exit_plan: exitPlans[key],
+    risk_management: riskNotes[key],
+    timeline: `Target review period: ${duration}. Re-evaluate allocation quarterly.`,
+    confidence: "estimated",
+    source: "fallback",
+  } as InvestmentPlanResult & { source: string }
+}
+
+export async function getInvestmentPlanAction(
+  budget: number,
+  risk: string,
+  duration: string
+): Promise<InvestmentPlanResult | string> {
+  const prompt = `You are a Senior Crypto Investment Strategist and Quantitative Analyst. 
+Create a highly detailed, professional, and data-backed investment plan based on the parameters below.
+
+Investment Parameters:
+- Total Budget: $${budget}
+- Risk Profile: ${risk} (Primary constraint)
+- Target Duration: ${duration}
+
+JSON Schema (Strict Compliance Required):
+{
+  "allocation": [
+    {
+      "coin": "SYMBOL",
+      "percentage": number,
+      "reasoning": "Detailed technical and fundamental justification for this specific allocation (min 20 words)",
+      "target_price": "Expected price target for the given duration",
+      "usd_amount": number (calculated from budget)
+    }
+  ],
+  "strategy": "A comprehensive 4-5 sentence breakdown of the overall portfolio logic, market phase considerations, and why this specific mix was chosen.",
+  "entry_plan": "Step-by-step entry strategy (e.g., DCA schedule, limit order clusters, or momentum breaks) with specific price levels if applicable.",
+  "exit_plan": "Multi-stage take-profit targets (TP1, TP2, TP3) and clear conditions for full exit or rebalancing.",
+  "risk_management": "A professional-grade risk mitigation plan including specific stop-loss percentages, invalidation points, and correlation warnings.",
+  "timeline": "Monthly or quarterly key performance indicators (KPIs) and specific dates/events for manual review.",
+  "confidence": "e.g. 88% (based on current macro and technical alignment)"
+}
+
+Rules for the Output:
+1. Allocation percentages must sum to EXACTLY 100.
+2. Include 3-7 assets appropriate for the ${risk} risk level.
+3. For ${risk.toLowerCase()} risk, prioritize blue-chips (BTC/ETH) and stability. For aggressive, include mid-caps with strong narratives (AI, RWA, DePIN).
+4. Provide sophisticated, non-generic reasoning that mentions current market trends or technical indicators.
+5. DISCLAIMER: Your response MUST lead with or include a statement that this is algorithmically generated based on user input and is NOT financial advice.
+
+Return ONLY the JSON object.`
+
+  try {
+    const text = await generateAnalysisText(prompt)
+    const parsed = extractJSON<InvestmentPlanResult>(text)
+    if (parsed && Array.isArray(parsed.allocation) && parsed.allocation.length > 0) return parsed
+    // Gemini returned non-parseable text — use fallback
+    return buildFallbackPlan(budget, risk, duration)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    console.error("getInvestmentPlanAction failed, using fallback:", msg)
+    // Return structured fallback instead of error string
+    return buildFallbackPlan(budget, risk, duration)
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// TASK 8: Coin AI Analysis (Ollama)
+// ────────────────────────────────────────────────────────────────────────────
+
+export async function analyzeCoinWithOllamaAction(params: {
+  symbol: string
+  name: string
+  price: number
+  change: number
+  high: number
+  low: number
+  volume: number
+}): Promise<CoinAnalysisResult | string> {
+  const prompt = `Analyze ${params.name} (${params.symbol}). Reply with ONLY this JSON:
+{"trend":"Bullish|Bearish|Neutral","momentum":"Strong|Moderate|Weak","risk":"Low|Medium|High","short_term_outlook":"1 sentence","long_term_outlook":"1 sentence","confidence":"XX%"}
+
+price=$${params.price.toFixed(2)} change=${params.change.toFixed(2)}% high=$${params.high.toFixed(2)} low=$${params.low.toFixed(2)}`
+
+  try {
+    const result = await callOllamaJSON<CoinAnalysisResult>(prompt)
+    if (result && result.trend && result.short_term_outlook) return result
+    return "⚠ Could not parse AI analysis. The model returned an unexpected format."
+  } catch (e) {
+    console.error("analyzeCoinWithOllamaAction failed:", e)
+    return formatOllamaError(e)
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Crypto Sentiment (Gemini, kept for news page)
+// ────────────────────────────────────────────────────────────────────────────
 
 export async function getCryptoSentimentAction(headline: string) {
   try {
@@ -348,22 +736,16 @@ export async function getCryptoSentimentAction(headline: string) {
     if (normalized.includes("BULL")) return "BULLISH"
     if (normalized.includes("BEAR")) return "BEARISH"
     return "NEUTRAL"
-  } catch {
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    console.error("getCryptoSentimentAction failed:", msg)
     return "NEUTRAL"
   }
 }
 
-export async function getChatResponseAction(message: string, history: {role: string, content: string}[] = []) {
-  try {
-    const historyText = history.slice(-6).map(h => `${h.role === "user" ? "User" : "AI"}: ${h.content}`).join("\n")
-    const prompt = `You are SYNAPSE AI, an expert crypto financial assistant. Be concise, insightful and professional. Use emojis sparingly.
-
-${historyText ? `Previous context:\n${historyText}\n\n` : ""}User: ${message}`
-    return await generateChatText(prompt)
-  } catch {
-    return "I'm having trouble connecting right now. Please try again in a moment."
-  }
-}
+// ────────────────────────────────────────────────────────────────────────────
+// Hybrid Investment Insight (Gemini)
+// ────────────────────────────────────────────────────────────────────────────
 
 function fallbackHybridOutput(): HybridInsightOutput {
   return {
@@ -418,10 +800,10 @@ User context: ${JSON.stringify(input.userContext)}
 Optional model signal (weak): ${JSON.stringify(modelSignal)}`
 
     const text = await generateAnalysisText(prompt)
-    const parsed = parseJsonObject<HybridInsightOutput>(text)
+    const parsed = extractJSON<HybridInsightOutput>(text)
     if (!parsed) return fallbackHybridOutput()
 
-    const safe = {
+    return {
       marketSummary: parsed.marketSummary || fallbackHybridOutput().marketSummary,
       portfolioAnalysis: parsed.portfolioAnalysis || fallbackHybridOutput().portfolioAnalysis,
       strategy: parsed.strategy || fallbackHybridOutput().strategy,
@@ -431,9 +813,8 @@ Optional model signal (weak): ${JSON.stringify(modelSignal)}`
       confidenceLevel:
         parsed.confidenceLevel === "low" || parsed.confidenceLevel === "medium" || parsed.confidenceLevel === "high"
           ? parsed.confidenceLevel
-          : "low" as const,
+          : ("low" as const),
     }
-    return safe
   } catch {
     return fallbackHybridOutput()
   }

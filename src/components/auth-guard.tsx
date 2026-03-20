@@ -5,21 +5,26 @@ import { useRouter, usePathname } from "next/navigation"
 import { useAuth } from "@/context/AuthContext"
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth()
+  const { user, loading, isVerified } = useAuth()
   const router = useRouter()
   const pathname = usePathname()
 
   useEffect(() => {
     if (!loading) {
-      const isAuthRoute = pathname.startsWith("/auth")
-      if (!user && !isAuthRoute) {
-        router.push("/auth/login")
-      }
-      if (user && isAuthRoute) {
+      const isPublicRoute = pathname.startsWith("/auth") || pathname === "/landing"
+      
+      if (!user && !isPublicRoute) {
+        // Unauthenticated: show landing page first
+        router.push("/landing")
+      } else if (user && !isVerified && pathname !== "/auth/register") {
+        // Authenticated but not verified: force OTP step on register page
+        router.push("/auth/register")
+      } else if (user && isVerified && isPublicRoute && pathname !== "/landing") {
+        // Authenticated and verified: go to dashboard
         router.push("/")
       }
     }
-  }, [user, loading, pathname, router])
+  }, [user, loading, isVerified, pathname, router])
 
   if (loading) {
     return (

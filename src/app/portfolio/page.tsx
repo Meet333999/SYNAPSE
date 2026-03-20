@@ -3,9 +3,18 @@
 import { useState, useEffect, useCallback } from "react"
 import {
   Plus, Trash2, Edit3, TrendingUp, TrendingDown,
-  Brain, Zap, Target, Loader2, PieChart, RefreshCw, PackageOpen, Download, FileText
+  Brain, Zap, Target, Loader2, PieChart as PieIcon, RefreshCw,
+  PackageOpen, Download, FileText, ShieldAlert, CheckCircle2,
+  AlertTriangle, ChevronRight, XCircle
 } from "lucide-react"
-import { analyzePortfolioAction, getPredictionAction, getInvestmentPlanAction } from "@/app/actions"
+import {
+  analyzePortfolioWithOllamaAction,
+  getPredictionAction,
+  getInvestmentPlanAction,
+  type PortfolioAnalysisResult,
+  type InvestmentPlanResult,
+  type ForecastResult,
+} from "@/app/actions"
 import { PortfolioDonutChart } from "@/components/portfolio-donut"
 import { exportPortfolioCSV, exportPortfolioPDF } from "@/lib/export-portfolio"
 import { useAuth } from "@/context/AuthContext"
@@ -14,6 +23,9 @@ import {
   collection, addDoc, updateDoc, deleteDoc,
   doc, onSnapshot, query, orderBy, serverTimestamp,
 } from "firebase/firestore"
+import {
+  PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer
+} from "recharts"
 
 interface Asset {
   id: string
@@ -22,7 +34,7 @@ interface Asset {
   quantity: number
   buyPrice: number
   currentPrice: number
-  createdAt?: any
+  createdAt?: unknown
 }
 
 const SUPPORTED_COINS: Record<string, string> = {
@@ -31,20 +43,56 @@ const SUPPORTED_COINS: Record<string, string> = {
   DOGE: "Dogecoin", MATIC: "Polygon", LINK: "Chainlink", LTC: "Litecoin",
 }
 
+const CHART_COLORS = ["#3b82f6", "#8b5cf6", "#f59e0b", "#22c55e", "#ef4444", "#06b6d4", "#e879f9", "#84cc16"]
+
 function formatUSD(n: number) {
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-function Badge({ type }: { type: "BULLISH" | "BEARISH" | "NEUTRAL" }) {
+function RiskBadge({ level }: { level: "low" | "medium" | "high" }) {
   const map = {
+    low: "bg-green-500/15 text-green-400 border-green-500/30",
+    medium: "bg-yellow-500/15 text-yellow-400 border-yellow-500/30",
+    high: "bg-red-500/15 text-red-400 border-red-500/30",
+  }
+  const icons = {
+    low: <CheckCircle2 className="h-3 w-3" />,
+    medium: <AlertTriangle className="h-3 w-3" />,
+    high: <XCircle className="h-3 w-3" />,
+  }
+  return (
+    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${map[level]}`}>
+      {icons[level]} {level.charAt(0).toUpperCase() + level.slice(1)} Risk
+    </span>
+  )
+}
+
+function TrendBadge({ type }: { type: string }) {
+  const normalized = type?.toUpperCase()
+  const map: Record<string, string> = {
     BULLISH: "bg-green-500/15 text-green-400 border-green-500/30",
     BEARISH: "bg-red-500/15 text-red-400 border-red-500/30",
     NEUTRAL: "bg-yellow-500/15 text-yellow-400 border-yellow-500/30",
   }
-  return <span className={`px-2 py-0.5 rounded-full text-xs font-bold border ${map[type]}`}>{type}</span>
+  const cls = map[normalized] || map.NEUTRAL
+  return <span className={`px-2 py-0.5 rounded-full text-xs font-bold border ${cls}`}>{normalized || "NEUTRAL"}</span>
 }
 
-/** Fetch live price from Binance REST */
+function ModelBadge({ status }: { status?: string }) {
+  if (status === "valid") {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-green-500/10 border border-green-500/30 text-green-400">
+        ✅ Model Verified
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-500/10 border border-yellow-500/30 text-yellow-400">
+      ⚠️ LLM Override
+    </span>
+  )
+}
+
 async function fetchLivePrice(symbol: string): Promise<number> {
   try {
     const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${symbol}USDT`)
@@ -55,35 +103,164 @@ async function fetchLivePrice(symbol: string): Promise<number> {
   }
 }
 
+// ── Portfolio Analysis Panel ──────────────────────────────────────────────────
+function PortfolioAnalysisPanel({ data }: { data: PortfolioAnalysisResult }) {
+  return (
+    <div className="rounded-2xl border border-purple-500/30 p-6 space-y-5" style={{ background: "rgba(147,51,234,0.06)" }}>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-2">
+          <Brain className="h-5 w-5 text-purple-400" />
+          <h3 className="font-semibold text-purple-300">AI Portfolio Analysis</h3>
+          <span className="text-xs text-muted-foreground border border-border px-2 py-0.5 rounded-full">
+            Ollama · llama3.1:8b
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <RiskBadge level={data.risk_level} />
+          <span className="text-xs text-muted-foreground">Confidence: {data.confidence}</span>
+        </div>
+      </div>
+
+      {/* Portfolio Health */}
+      <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
+        <p className="text-xs font-semibold text-muted-foreground mb-1 flex items-center gap-1.5">
+          <CheckCircle2 className="h-3 w-3 text-blue-400" /> Portfolio Health
+        </p>
+        <p className="text-sm text-foreground leading-relaxed">{data.overall_health}</p>
+      </div>
+
+      <div className="grid sm:grid-cols-2 gap-4">
+        {/* Key Risks */}
+        <div className="rounded-xl bg-red-500/5 border border-red-500/20 p-4">
+          <p className="text-xs font-semibold text-red-400 mb-2 flex items-center gap-1.5">
+            <ShieldAlert className="h-3 w-3" /> Key Risks
+          </p>
+          <ul className="space-y-1.5">
+            {data.key_risks?.map((risk, i) => (
+              <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
+                <span className="text-red-400 mt-0.5">•</span> {risk}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Recommendations */}
+        <div className="rounded-xl bg-green-500/5 border border-green-500/20 p-4">
+          <p className="text-xs font-semibold text-green-400 mb-2 flex items-center gap-1.5">
+            <ChevronRight className="h-3 w-3" /> Recommendations
+          </p>
+          <ul className="space-y-1.5">
+            {data.recommendations?.map((rec, i) => (
+              <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
+                <span className="text-green-400 font-bold">{i + 1}.</span> {rec}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* Diversification + Rebalancing */}
+      <div className="grid sm:grid-cols-2 gap-4">
+        <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
+          <p className="text-xs font-semibold text-muted-foreground mb-1">Diversification Score</p>
+          <p className="text-sm font-bold text-blue-400">{data.diversification_score}</p>
+        </div>
+        <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
+          <p className="text-xs font-semibold text-muted-foreground mb-1">Rebalancing Plan</p>
+          <p className="text-xs text-muted-foreground leading-relaxed">{data.rebalancing_plan}</p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── Investment Plan Panel ─────────────────────────────────────────────────────
+const PlanTooltip = ({ active, payload }: { active?: boolean; payload?: Array<{ name: string; value: number; payload: { percentage: number } }> }) => {
+  if (active && payload?.[0]) {
+    return (
+      <div className="rounded-lg border border-border bg-card px-3 py-2 shadow-xl text-xs">
+        <p className="font-bold">{payload[0].name}</p>
+        <p className="text-muted-foreground">{payload[0].payload.percentage}%</p>
+      </div>
+    )
+  }
+  return null
+}
+
+function InvestmentPlanPanel({ plan }: { plan: InvestmentPlanResult }) {
+  const pieData = plan.allocation?.map((a) => ({ name: a.coin, value: a.percentage, percentage: a.percentage })) || []
+
+  return (
+    <div className="rounded-xl border border-blue-500/20 bg-blue-600/5 p-5 space-y-5">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-semibold text-blue-300">Investment Plan</p>
+        <span className="text-xs text-muted-foreground">Confidence: {plan.confidence}</span>
+      </div>
+
+      {/* Pie Chart */}
+      {pieData.length > 0 && (
+        <div className="h-[220px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie data={pieData} cx="50%" cy="50%" outerRadius={80} dataKey="value" label={(entry: unknown) => { const e = entry as { name: string; percentage: number }; return `${e.name} ${e.percentage}%` }} labelLine={false}>
+                {pieData.map((_, i) => (
+                  <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                ))}
+              </Pie>
+              <Tooltip content={<PlanTooltip />} />
+              <Legend />
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+
+      {/* Strategy Cards */}
+      <div className="grid sm:grid-cols-2 gap-3">
+        {[
+          { label: "Strategy", value: plan.strategy, color: "border-blue-500/20 bg-blue-500/5" },
+          { label: "Entry Plan", value: plan.entry_plan, color: "border-green-500/20 bg-green-500/5" },
+          { label: "Exit Plan", value: plan.exit_plan, color: "border-yellow-500/20 bg-yellow-500/5" },
+          { label: "Risk Management", value: plan.risk_management, color: "border-red-500/20 bg-red-500/5" },
+        ].map(({ label, value, color }) => (
+          <div key={label} className={`rounded-xl border p-3 ${color}`}>
+            <p className="text-xs font-semibold text-muted-foreground mb-1">{label}</p>
+            <p className="text-xs text-foreground/80 leading-relaxed">{value}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-border/40 bg-secondary/20 p-3">
+        <p className="text-xs font-semibold text-muted-foreground mb-1">Timeline</p>
+        <p className="text-xs text-foreground/80">{plan.timeline}</p>
+      </div>
+    </div>
+  )
+}
+
+// ── Main Component ─────────────────────────────────────────────────────────────
 export default function PortfolioPage() {
   const { user } = useAuth()
   const [assets, setAssets] = useState<Asset[]>([])
   const [loadingAssets, setLoadingAssets] = useState(true)
   const [refreshingPrices, setRefreshingPrices] = useState(false)
 
-  // Dialog state
   const [showDialog, setShowDialog] = useState(false)
   const [editAsset, setEditAsset] = useState<Asset | null>(null)
   const [form, setForm] = useState({ symbol: "BTC", quantity: "", buyPrice: "" })
   const [saving, setSaving] = useState(false)
 
-  // AI state
-  const [analysis, setAnalysis] = useState("")
+  const [analysis, setAnalysis] = useState<PortfolioAnalysisResult | string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
-  const [predictions, setPredictions] = useState<Record<string, any>>({})
+  const [predictions, setPredictions] = useState<Record<string, ForecastResult>>({})
   const [predicting, setPredicting] = useState<string | null>(null)
   const [showPlanner, setShowPlanner] = useState(false)
   const [planForm, setPlanForm] = useState({ budget: "", risk: "Moderate", duration: "6 months" })
-  const [plan, setPlan] = useState("")
+  const [plan, setPlan] = useState<InvestmentPlanResult | string | null>(null)
   const [planning, setPlanning] = useState(false)
 
-  // ── Firestore real-time listener ──────────────────────────────────────────
   useEffect(() => {
     if (!user) return
-    const q = query(
-      collection(db, "users", user.uid, "portfolio"),
-      orderBy("createdAt", "asc")
-    )
+    const q = query(collection(db, "users", user.uid, "portfolio"), orderBy("createdAt", "asc"))
     const unsub = onSnapshot(q, async (snapshot) => {
       const raw = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Asset))
       setAssets(raw)
@@ -92,7 +269,6 @@ export default function PortfolioPage() {
     return unsub
   }, [user])
 
-  // ── Refresh live prices ───────────────────────────────────────────────────
   const refreshPrices = useCallback(async () => {
     if (!user || assets.length === 0) return
     setRefreshingPrices(true)
@@ -108,7 +284,6 @@ export default function PortfolioPage() {
     setRefreshingPrices(false)
   }, [user, assets])
 
-  // Auto-refresh prices on load and every 30 seconds
   useEffect(() => {
     if (!loadingAssets && assets.length > 0) {
       refreshPrices()
@@ -117,18 +292,8 @@ export default function PortfolioPage() {
     }
   }, [loadingAssets]) // eslint-disable-line
 
-  // ── CRUD ─────────────────────────────────────────────────────────────────
-  const openAdd = () => {
-    setEditAsset(null)
-    setForm({ symbol: "BTC", quantity: "", buyPrice: "" })
-    setShowDialog(true)
-  }
-
-  const openEdit = (a: Asset) => {
-    setEditAsset(a)
-    setForm({ symbol: a.symbol, quantity: String(a.quantity), buyPrice: String(a.buyPrice) })
-    setShowDialog(true)
-  }
+  const openAdd = () => { setEditAsset(null); setForm({ symbol: "BTC", quantity: "", buyPrice: "" }); setShowDialog(true) }
+  const openEdit = (a: Asset) => { setEditAsset(a); setForm({ symbol: a.symbol, quantity: String(a.quantity), buyPrice: String(a.buyPrice) }); setShowDialog(true) }
 
   const handleSave = async () => {
     if (!user || !form.quantity || !form.buyPrice) return
@@ -136,43 +301,26 @@ export default function PortfolioPage() {
     const sym = form.symbol.toUpperCase()
     const name = SUPPORTED_COINS[sym] ?? sym
     const currentPrice = await fetchLivePrice(sym)
-
     if (editAsset) {
       const ref = doc(db, "users", user.uid, "portfolio", editAsset.id)
-      await updateDoc(ref, {
-        symbol: sym, name,
-        quantity: parseFloat(form.quantity),
-        buyPrice: parseFloat(form.buyPrice),
-        currentPrice,
-      })
+      await updateDoc(ref, { symbol: sym, name, quantity: parseFloat(form.quantity), buyPrice: parseFloat(form.buyPrice), currentPrice })
     } else {
-      await addDoc(collection(db, "users", user.uid, "portfolio"), {
-        symbol: sym, name,
-        quantity: parseFloat(form.quantity),
-        buyPrice: parseFloat(form.buyPrice),
-        currentPrice,
-        createdAt: serverTimestamp(),
-      })
+      await addDoc(collection(db, "users", user.uid, "portfolio"), { symbol: sym, name, quantity: parseFloat(form.quantity), buyPrice: parseFloat(form.buyPrice), currentPrice, createdAt: serverTimestamp() })
     }
-    setSaving(false)
-    setShowDialog(false)
-    setEditAsset(null)
+    setSaving(false); setShowDialog(false); setEditAsset(null)
   }
 
-  const handleDelete = async (id: string) => {
-    if (!user) return
-    await deleteDoc(doc(db, "users", user.uid, "portfolio", id))
-  }
+  const handleDelete = async (id: string) => { if (!user) return; await deleteDoc(doc(db, "users", user.uid, "portfolio", id)) }
 
-  // ── AI handlers ───────────────────────────────────────────────────────────
   const handleAnalyze = async () => {
     setAnalyzing(true)
     const data = assets.map((a) => ({
       symbol: a.symbol, quantity: a.quantity,
-      buyPrice: a.buyPrice, currentPrice: a.currentPrice,
+      avgBuy: a.buyPrice, currentPrice: a.currentPrice,
       pnlPct: (((a.currentPrice - a.buyPrice) / a.buyPrice) * 100).toFixed(2) + "%",
+      allocation: ((a.quantity * a.currentPrice) / assets.reduce((s, x) => s + x.quantity * (x.currentPrice || x.buyPrice), 0) * 100).toFixed(1) + "%",
     }))
-    const result = await analyzePortfolioAction(data)
+    const result = await analyzePortfolioWithOllamaAction(data)
     setAnalysis(result)
     setAnalyzing(false)
   }
@@ -192,7 +340,6 @@ export default function PortfolioPage() {
     setPlanning(false)
   }
 
-  // ── Derived stats ─────────────────────────────────────────────────────────
   const totalInvested = assets.reduce((s, a) => s + a.quantity * a.buyPrice, 0)
   const totalCurrent = assets.reduce((s, a) => s + a.quantity * (a.currentPrice || a.buyPrice), 0)
   const totalPnL = totalCurrent - totalInvested
@@ -205,7 +352,6 @@ export default function PortfolioPage() {
   const best = sortedByPnl[0]
   const worst = sortedByPnl[sortedByPnl.length - 1]
 
-  // ── Render ────────────────────────────────────────────────────────────────
   if (loadingAssets) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -242,18 +388,18 @@ export default function PortfolioPage() {
             <h3 className="font-semibold text-sm mb-1">Export Portfolio</h3>
             <p className="text-xs text-muted-foreground mb-5">Download your portfolio data as a report.</p>
             <div className="flex flex-col gap-3">
-              <button onClick={() => exportPortfolioCSV(assets)} className="flex items-center gap-2 px-4 py-3 rounded-xl border border-border hover:border-green-500/40 hover:bg-green-600/5 text-sm font-medium transition-all group">
+              <button onClick={() => exportPortfolioCSV(assets)} className="flex items-center gap-2 px-4 py-3 rounded-xl border border-border hover:border-green-500/40 hover:bg-green-600/5 text-sm font-medium transition-all">
                 <Download className="h-4 w-4 text-green-400" />
                 <div className="text-left flex-1">
                   <p className="text-foreground">Export as CSV</p>
-                  <p className="text-[10px] text-muted-foreground">Spreadsheet format — open in Excel, Google Sheets</p>
+                  <p className="text-[10px] text-muted-foreground">Spreadsheet format</p>
                 </div>
               </button>
-              <button onClick={() => exportPortfolioPDF(assets)} className="flex items-center gap-2 px-4 py-3 rounded-xl border border-border hover:border-blue-500/40 hover:bg-blue-600/5 text-sm font-medium transition-all group">
+              <button onClick={() => exportPortfolioPDF(assets)} className="flex items-center gap-2 px-4 py-3 rounded-xl border border-border hover:border-blue-500/40 hover:bg-blue-600/5 text-sm font-medium transition-all">
                 <FileText className="h-4 w-4 text-blue-400" />
                 <div className="text-left flex-1">
                   <p className="text-foreground">Export as PDF</p>
-                  <p className="text-[10px] text-muted-foreground">Printable report with charts and summary</p>
+                  <p className="text-[10px] text-muted-foreground">Printable report with charts</p>
                 </div>
               </button>
             </div>
@@ -283,28 +429,19 @@ export default function PortfolioPage() {
       <div className="rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
         <div className="flex items-center justify-between p-5 border-b border-border/60">
           <h2 className="font-semibold flex items-center gap-2">
-            <PieChart className="h-4 w-4 text-blue-400" /> Holdings
+            <PieIcon className="h-4 w-4 text-blue-400" /> Holdings
             <span className="text-xs text-muted-foreground font-normal">({assets.length} assets)</span>
           </h2>
           <div className="flex gap-2">
-            <button
-              onClick={refreshPrices} disabled={refreshingPrices}
-              className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border border-border text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors disabled:opacity-50"
-            >
+            <button onClick={refreshPrices} disabled={refreshingPrices} className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border border-border text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors disabled:opacity-50">
               <RefreshCw className={`h-3.5 w-3.5 ${refreshingPrices ? "animate-spin" : ""}`} />
-              Refresh Prices
+              Refresh
             </button>
-            <button
-              onClick={handleAnalyze} disabled={analyzing || assets.length === 0}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 transition-colors disabled:opacity-50"
-            >
+            <button onClick={handleAnalyze} disabled={analyzing || assets.length === 0} className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 transition-colors disabled:opacity-50">
               {analyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Brain className="h-3.5 w-3.5" />}
               AI Analysis
             </button>
-            <button
-              onClick={openAdd}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors"
-            >
+            <button onClick={openAdd} className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors">
               <Plus className="h-3.5 w-3.5" /> Add Asset
             </button>
           </div>
@@ -312,9 +449,7 @@ export default function PortfolioPage() {
 
         {assets.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 gap-4 text-center">
-            <div className="p-4 rounded-2xl bg-secondary/50">
-              <PackageOpen className="h-10 w-10 text-muted-foreground" />
-            </div>
+            <div className="p-4 rounded-2xl bg-secondary/50"><PackageOpen className="h-10 w-10 text-muted-foreground" /></div>
             <div>
               <p className="font-semibold">No assets yet</p>
               <p className="text-sm text-muted-foreground mt-1">Add your first crypto holding to get started</p>
@@ -366,13 +501,12 @@ export default function PortfolioPage() {
                       </td>
                       <td className="px-5 py-4">
                         {pred ? (
-                          <Badge type={pred.trend} />
+                          <div className="space-y-1">
+                            <TrendBadge type={pred.trend} />
+                            <div className="mt-1"><ModelBadge status={pred.status} /></div>
+                          </div>
                         ) : (
-                          <button
-                            onClick={() => handlePredict(asset)}
-                            disabled={predicting === asset.symbol}
-                            className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 disabled:opacity-50"
-                          >
+                          <button onClick={() => handlePredict(asset)} disabled={predicting === asset.symbol} className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 disabled:opacity-50">
                             {predicting === asset.symbol ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3" />}
                             Predict
                           </button>
@@ -380,12 +514,8 @@ export default function PortfolioPage() {
                       </td>
                       <td className="px-5 py-4">
                         <div className="flex gap-1">
-                          <button onClick={() => openEdit(asset)} className="p-1.5 rounded-lg hover:bg-blue-500/10 text-muted-foreground hover:text-blue-400 transition-colors">
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </button>
-                          <button onClick={() => handleDelete(asset.id)} className="p-1.5 rounded-lg hover:bg-red-500/10 text-muted-foreground hover:text-red-400 transition-colors">
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          <button onClick={() => openEdit(asset)} className="p-1.5 rounded-lg hover:bg-blue-500/10 text-muted-foreground hover:text-blue-400 transition-colors"><Edit3 className="h-3.5 w-3.5" /></button>
+                          <button onClick={() => handleDelete(asset.id)} className="p-1.5 rounded-lg hover:bg-red-500/10 text-muted-foreground hover:text-red-400 transition-colors"><Trash2 className="h-3.5 w-3.5" /></button>
                         </div>
                       </td>
                     </tr>
@@ -397,15 +527,15 @@ export default function PortfolioPage() {
         )}
       </div>
 
-      {/* AI Analysis */}
+      {/* AI Analysis Panel */}
       {analysis && (
-        <div className="rounded-2xl border border-purple-500/30 p-6" style={{ background: "rgba(147,51,234,0.08)" }}>
-          <div className="flex items-center gap-2 mb-4">
-            <Brain className="h-5 w-5 text-purple-400" />
-            <h3 className="font-semibold text-purple-300">AI Portfolio Analysis</h3>
+        typeof analysis === "string" ? (
+          <div className="rounded-2xl border border-red-500/20 p-4 bg-red-500/5">
+            <p className="text-sm text-red-400">{analysis}</p>
           </div>
-          <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">{analysis}</p>
-        </div>
+        ) : (
+          <PortfolioAnalysisPanel data={analysis} />
+        )
       )}
 
       {/* Predictions Panel */}
@@ -415,12 +545,13 @@ export default function PortfolioPage() {
             <Zap className="h-4 w-4 text-blue-400" /> TFT-PELT Predictions
           </h3>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {Object.values(predictions).map((pred: any) => (
+            {Object.values(predictions).map((pred) => (
               <div key={pred.symbol} className="rounded-xl border border-border/50 p-4">
                 <div className="flex items-center justify-between mb-3">
                   <span className="font-bold">{pred.symbol}</span>
-                  <Badge type={pred.trend} />
+                  <TrendBadge type={pred.trend} />
                 </div>
+                <div className="mb-2"><ModelBadge status={pred.status} /></div>
                 <div className="space-y-1.5 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Confidence</span>
@@ -433,11 +564,12 @@ export default function PortfolioPage() {
                     <span className="text-muted-foreground">Target</span>
                     <span className="font-medium text-blue-400">${parseFloat(pred.targetPrice).toLocaleString()}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Horizon</span>
-                    <span className="text-xs">{pred.horizon.split("(")[1]?.replace(")", "") || pred.horizon}</span>
-                  </div>
                 </div>
+                {pred.validationReason && (
+                  <p className="mt-2 text-[10px] text-muted-foreground border-t border-border/30 pt-2 leading-relaxed">
+                    {pred.validationReason}
+                  </p>
+                )}
               </div>
             ))}
           </div>
@@ -449,6 +581,7 @@ export default function PortfolioPage() {
         <div className="flex items-center justify-between p-5 border-b border-border/60">
           <h3 className="font-semibold flex items-center gap-2">
             <Target className="h-4 w-4 text-blue-400" /> AI Investment Planner
+            <span className="text-xs text-muted-foreground font-normal border border-border px-2 py-0.5 rounded-full">Gemini</span>
           </h3>
           <button onClick={() => setShowPlanner(!showPlanner)} className="text-xs text-blue-400 hover:text-blue-300">
             {showPlanner ? "Collapse ▲" : "Expand ▼"}
@@ -479,9 +612,13 @@ export default function PortfolioPage() {
               Generate Investment Plan
             </button>
             {plan && (
-              <div className="rounded-xl border border-blue-500/20 bg-blue-600/5 p-4">
-                <p className="text-sm whitespace-pre-wrap leading-relaxed text-muted-foreground">{plan}</p>
-              </div>
+              typeof plan === "string" ? (
+                <div className="rounded-xl border border-blue-500/20 bg-blue-600/5 p-4">
+                  <p className="text-sm whitespace-pre-wrap leading-relaxed text-muted-foreground">{plan}</p>
+                </div>
+              ) : (
+                <InvestmentPlanPanel plan={plan} />
+              )
             )}
           </div>
         )}
@@ -495,54 +632,23 @@ export default function PortfolioPage() {
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">Coin Symbol</label>
-                <select
-                  value={form.symbol}
-                  onChange={(e) => setForm((p) => ({ ...p, symbol: e.target.value }))}
-                  disabled={!!editAsset}
-                  className="w-full px-3 py-2.5 rounded-xl bg-secondary/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
-                >
-                  {Object.entries(SUPPORTED_COINS).map(([sym, name]) => (
-                    <option key={sym} value={sym}>{sym} — {name}</option>
-                  ))}
+                <select value={form.symbol} onChange={(e) => setForm((p) => ({ ...p, symbol: e.target.value }))} disabled={!!editAsset} className="w-full px-3 py-2.5 rounded-xl bg-secondary/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-50">
+                  {Object.entries(SUPPORTED_COINS).map(([sym, name]) => (<option key={sym} value={sym}>{sym} — {name}</option>))}
                 </select>
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">Quantity</label>
-                <input
-                  type="number" step="any" min="0"
-                  value={form.quantity}
-                  onChange={(e) => setForm((p) => ({ ...p, quantity: e.target.value }))}
-                  placeholder="e.g. 0.5"
-                  className="w-full px-3 py-2.5 rounded-xl bg-secondary/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
-                />
+                <input type="number" step="any" min="0" value={form.quantity} onChange={(e) => setForm((p) => ({ ...p, quantity: e.target.value }))} placeholder="e.g. 0.5" className="w-full px-3 py-2.5 rounded-xl bg-secondary/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/50" />
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">Buy Price (USD)</label>
-                <input
-                  type="number" step="any" min="0"
-                  value={form.buyPrice}
-                  onChange={(e) => setForm((p) => ({ ...p, buyPrice: e.target.value }))}
-                  placeholder="e.g. 40000"
-                  className="w-full px-3 py-2.5 rounded-xl bg-secondary/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
-                />
+                <input type="number" step="any" min="0" value={form.buyPrice} onChange={(e) => setForm((p) => ({ ...p, buyPrice: e.target.value }))} placeholder="e.g. 40000" className="w-full px-3 py-2.5 rounded-xl bg-secondary/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/50" />
               </div>
-              <p className="text-xs text-muted-foreground">
-                💡 Current market price will be fetched from Binance automatically.
-              </p>
+              <p className="text-xs text-muted-foreground">💡 Current market price will be fetched from Binance automatically.</p>
             </div>
             <div className="flex gap-3 mt-6">
-              <button
-                onClick={() => { setShowDialog(false); setEditAsset(null) }}
-                disabled={saving}
-                className="flex-1 py-2.5 rounded-xl border border-border text-sm hover:bg-secondary/80 transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving || !form.quantity || !form.buyPrice}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-              >
+              <button onClick={() => { setShowDialog(false); setEditAsset(null) }} disabled={saving} className="flex-1 py-2.5 rounded-xl border border-border text-sm hover:bg-secondary/80 transition-colors disabled:opacity-50">Cancel</button>
+              <button onClick={handleSave} disabled={saving || !form.quantity || !form.buyPrice} className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {saving ? "Saving…" : editAsset ? "Update" : "Add Asset"}
               </button>

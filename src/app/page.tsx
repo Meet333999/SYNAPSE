@@ -134,29 +134,45 @@ export default function DashboardPage() {
     initCoins()
     const allSymbols = [...new Set([...COINS.map(c => c.symbol), ...Object.keys(ALL_WATCHLIST_COINS)])]
     const streams = allSymbols.map(s => `${s.toLowerCase()}@ticker`).join("/")
-    const ws = new WebSocket(`wss://stream.binance.com:9443/ws/${streams}`)
-    wsRef.current = ws
-    ws.onopen = () => setConnected(true)
-    ws.onclose = () => setConnected(false)
-    ws.onmessage = (ev) => {
-      const d = JSON.parse(ev.data)
-      const price = parseFloat(d.c)
-      const change = parseFloat(d.P)
-      historyRef.current[d.s] = [...(historyRef.current[d.s] || []).slice(-49), price]
-      setCoins(prev => ({
-        ...prev,
-        [d.s]: {
-          ...prev[d.s],
-          price,
-          change,
-          high: parseFloat(d.h),
-          low: parseFloat(d.l),
-          volume: (parseFloat(d.v) / 1e6).toFixed(1) + "M",
-          history: historyRef.current[d.s],
-        }
-      }))
+    // Combined stream URL (correct format for multiple streams)
+    const url = `wss://stream.binance.com:9443/stream?streams=${streams}`
+
+    let ws: WebSocket
+    let reconnectTimer: ReturnType<typeof setTimeout>
+
+    function connect() {
+      ws = new WebSocket(url)
+      wsRef.current = ws
+      ws.onopen  = () => setConnected(true)
+      ws.onclose = () => {
+        setConnected(false)
+        reconnectTimer = setTimeout(connect, 3000)
+      }
+      ws.onerror = () => ws.close()
+      ws.onmessage = (ev) => {
+        // Combined stream wraps payload in { stream, data }
+        const msg = JSON.parse(ev.data)
+        const d = msg.data ?? msg
+        const price  = parseFloat(d.c)
+        const change = parseFloat(d.P)
+        historyRef.current[d.s] = [...(historyRef.current[d.s] || []).slice(-49), price]
+        setCoins(prev => ({
+          ...prev,
+          [d.s]: {
+            ...prev[d.s],
+            price,
+            change,
+            high:    parseFloat(d.h),
+            low:     parseFloat(d.l),
+            volume:  (parseFloat(d.v) / 1e6).toFixed(1) + "M",
+            history: historyRef.current[d.s],
+          }
+        }))
+      }
     }
-    return () => ws.close()
+
+    connect()
+    return () => { clearTimeout(reconnectTimer); ws?.close() }
   }, [initCoins])
 
   // ── Watchlist from Firestore ────────────────────────────────────────────
