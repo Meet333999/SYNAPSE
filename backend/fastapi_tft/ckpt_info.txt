@@ -1,0 +1,18 @@
+Type of loaded object: <class 'dict'>
+Keys: dict_keys(['epoch', 'model_state_dict', 'optimizer_state_dict', 'loss'])
+
+First 10 keys in model_state_dict:
+input_embeddings.embeddings.symbol.weight: torch.Size([7, 5])
+input_embeddings.embeddings.market_regime.weight: torch.Size([3, 3])
+prescalers.encoder_length.weight: torch.Size([32, 1])
+prescalers.encoder_length.bias: torch.Size([32])
+prescalers.close_center.weight: torch.Size([32, 1])
+prescalers.close_center.bias: torch.Size([32])
+prescalers.close_scale.weight: torch.Size([32, 1])
+prescalers.close_scale.bias: torch.Size([32])
+prescalers.time_idx.weight: torch.Size([32, 1])
+prescalers.time_idx.bias: torch.Size([32])
+output_layer.weight: torch.Size([7, 128])
+output_layer.bias: torch.Size([7])
+
+No hyper_parameters in dict.

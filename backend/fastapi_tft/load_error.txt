@@ -1,0 +1,18 @@
+Error(s) in loading state_dict for TemporalFusionTransformer:
+	size mismatch for input_embeddings.embeddings.symbol.weight: copying a param with shape torch.Size([7, 5]) from checkpoint, the shape in current model is torch.Size([1, 1]).
+	size mismatch for input_embeddings.embeddings.market_regime.weight: copying a param with shape torch.Size([3, 3]) from checkpoint, the shape in current model is torch.Size([1, 1]).
+	size mismatch for static_variable_selection.flattened_grn.fc1.weight: copying a param with shape torch.Size([4, 101]) from checkpoint, the shape in current model is torch.Size([4, 97]).
+	size mismatch for encoder_variable_selection.flattened_grn.fc1.weight: copying a param with shape torch.Size([9, 259]) from checkpoint, the shape in current model is torch.Size([9, 257]).
+	size mismatch for decoder_variable_selection.flattened_grn.fc1.weight: copying a param with shape torch.Size([3, 67]) from checkpoint, the shape in current model is torch.Size([3, 65]).
+
+Traceback (most recent call last):
+  File "C:\Users\mistr\Desktop\work_till_now_2\SYNAPSE\backend\fastapi_tft\test_load.py", line 31, in <module>
+    model.load_state_dict(d['model_state_dict'])
+  File "C:\Users\mistr\AppData\Local\Programs\Python\Python310\lib\site-packages\torch\nn\modules\module.py", line 2635, in load_state_dict
+    raise RuntimeError(
+RuntimeError: Error(s) in loading state_dict for TemporalFusionTransformer:
+	size mismatch for input_embeddings.embeddings.symbol.weight: copying a param with shape torch.Size([7, 5]) from checkpoint, the shape in current model is torch.Size([1, 1]).
+	size mismatch for input_embeddings.embeddings.market_regime.weight: copying a param with shape torch.Size([3, 3]) from checkpoint, the shape in current model is torch.Size([1, 1]).
+	size mismatch for static_variable_selection.flattened_grn.fc1.weight: copying a param with shape torch.Size([4, 101]) from checkpoint, the shape in current model is torch.Size([4, 97]).
+	size mismatch for encoder_variable_selection.flattened_grn.fc1.weight: copying a param with shape torch.Size([9, 259]) from checkpoint, the shape in current model is torch.Size([9, 257]).
+	size mismatch for decoder_variable_selection.flattened_grn.fc1.weight: copying a param with shape torch.Size([3, 67]) from checkpoint, the shape in current model is torch.Size([3, 65]).

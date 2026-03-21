@@ -6,15 +6,14 @@
 
 const OLLAMA_BASE = process.env.OLLAMA_URL || "http://localhost:11434"
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "llama3.1:8b"
-const MAX_RETRIES = 2
-const TIMEOUT_MS = 45_000 // 45 seconds
+const MAX_RETRIES = 3
+const TIMEOUT_MS = 90_000 // 90 seconds — local models can be slow on startup
 
 // Simple in-memory cache (keyed by prompt, 5-min TTL)
 const responseCache = new Map<string, { result: string; expiresAt: number }>()
 const CACHE_TTL_MS = 5 * 60 * 1000
 
 function getCacheKey(prompt: string): string {
-  // Simple hash – enough for deduplication within a session
   let hash = 0
   for (let i = 0; i < prompt.length; i++) {
     hash = (hash << 5) - hash + prompt.charCodeAt(i)
@@ -64,7 +63,7 @@ export async function callOllama(
             model: OLLAMA_MODEL,
             prompt,
             stream: false,
-            options: { temperature, num_predict: 400, num_ctx: 2048 },
+            options: { temperature, num_predict: 500, num_ctx: 2048 },
           }),
         },
         TIMEOUT_MS
@@ -73,7 +72,10 @@ export async function callOllama(
       if (!res.ok) {
         const body = await res.text().catch(() => "")
         lastError = `Ollama HTTP ${res.status}: ${body.slice(0, 200)}`
-        if (res.status >= 500 && attempt < MAX_RETRIES) continue
+        if (res.status >= 500 && attempt < MAX_RETRIES) {
+          await new Promise((r) => setTimeout(r, 1500 * attempt))
+          continue
+        }
         throw new Error(lastError)
       }
 
@@ -81,19 +83,25 @@ export async function callOllama(
       if (data.error) throw new Error(data.error)
       const text = data.response?.trim() ?? ""
 
-      if (useCache && text) {
+      if (!text) {
+        lastError = "Ollama returned an empty response"
+        if (attempt < MAX_RETRIES) continue
+        throw new Error(lastError)
+      }
+
+      if (useCache) {
         responseCache.set(cacheKey, { result: text, expiresAt: Date.now() + CACHE_TTL_MS })
       }
 
       return text
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
-        lastError = `Ollama timed out after ${TIMEOUT_MS / 1000}s`
+        lastError = `Ollama timed out after ${TIMEOUT_MS / 1000}s (model may still be loading)`
       } else {
         lastError = err instanceof Error ? err.message : String(err)
       }
       if (attempt < MAX_RETRIES) {
-        await new Promise((r) => setTimeout(r, 1000 * attempt))
+        await new Promise((r) => setTimeout(r, 1500 * attempt))
       }
     }
   }
@@ -104,17 +112,14 @@ export async function callOllama(
 /**
  * Call Ollama and parse JSON from the response.
  * Extracts the first valid JSON object from the text.
+ * Throws on failure so callers can handle errors explicitly.
  */
 export async function callOllamaJSON<T>(
   prompt: string,
   options: { useCache?: boolean; temperature?: number } = {}
 ): Promise<T | null> {
-  try {
-    const text = await callOllama(prompt, options)
-    return extractJSON<T>(text)
-  } catch {
-    return null
-  }
+  const text = await callOllama(prompt, options)
+  return extractJSON<T>(text)
 }
 
 /** Extract first valid JSON object from a string */
@@ -147,7 +152,10 @@ export function formatOllamaError(err: unknown): string {
     return "⚠ Ollama is not running. Please start Ollama with `ollama serve` and ensure llama3.1:8b is pulled."
   }
   if (msg.includes("timed out")) {
-    return "⚠ Ollama response timed out. The model may be loading — try again in a moment."
+    return "⚠ Ollama response timed out. The model may still be loading — please try again in a moment."
+  }
+  if (msg.includes("model") && msg.includes("not found")) {
+    return "⚠ Model llama3.1:8b not found. Run: ollama pull llama3.1:8b"
   }
   return "⚠ Local AI unavailable. Please try again later."
 }

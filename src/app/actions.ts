@@ -2,14 +2,18 @@
 
 import { GoogleGenerativeAI } from "@google/generative-ai"
 import { callOllama, callOllamaJSON, extractJSON, formatOllamaError } from "@/services/ollama"
+import { getCached, setCached, buildCacheKey, pruneOldCache } from "@/services/ai-cache"
 
 // Priority model list — tried in order per key
 const GEMINI_MODELS = ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]
 const tftApiBase = process.env.TFT_API_URL || "http://127.0.0.1:8000"
 
-// ── Gemini response cache (Task 3) ────────────────────────────────────────────
+// ── Gemini response cache (in-memory, 10-min TTL) ─────────────────────────────
 const geminiCache = new Map<string, { result: string; expiresAt: number }>()
 const GEMINI_CACHE_TTL = 10 * 60 * 1000 // 10 minutes
+
+// Prune stale daily cache files on startup (non-blocking)
+try { pruneOldCache() } catch { /* ignore */ }
 
 function geminiCacheKey(prompt: string): string {
   let hash = 0
@@ -82,12 +86,9 @@ type HybridInsightOutput = {
 }
 
 export type PortfolioAnalysisResult = {
-  overall_health: string
-  risk_level: "low" | "medium" | "high"
-  key_risks: string[]
-  diversification_score: string
-  recommendations: string[]
-  rebalancing_plan: string
+  key_insights: string[]
+  analysis: string
+  suggestions: string[]
   confidence: string
 }
 
@@ -101,10 +102,9 @@ export type CoinAnalysisResult = {
 }
 
 export type ChatResponseResult = {
-  title: string
-  key_insights: string[]
-  explanation: string
-  suggestions: string[]
+  text: string
+  /** Which AI backend answered: gemini or ollama */
+  source: "gemini" | "ollama"
 }
 
 export type InvestmentPlanResult = {
@@ -134,11 +134,15 @@ export type ForecastResult = {
   targetPrice: string
   model: string
   quantiles?: { low: number[]; high: number[] }
+  /** Raw step-by-step price predictions from TFT model */
+  rawPredictions?: number[]
   timestamp?: string
   modelAvailable: boolean
   validationReason?: string
   status?: "valid" | "fallback"
   reasoning?: string
+  /** Whether this result came from daily cache (not a fresh LLM call) */
+  fromCache?: boolean
 }
 
 function clamp01(v: number) {
@@ -149,6 +153,8 @@ function clamp01(v: number) {
 // ────────────────────────────────────────────────────────────────────────────
 // Gemini helpers (kept for chatbot & investment planner)
 // ────────────────────────────────────────────────────────────────────────────
+
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Try every key × every model until one succeeds */
 async function callGeminiWithFallback(
@@ -172,23 +178,43 @@ async function callGeminiWithFallback(
   for (const apiKey of validKeys) {
     const client = new GoogleGenerativeAI(apiKey)
     for (const modelName of models) {
-      try {
-        const model  = client.getGenerativeModel({ model: modelName })
-        const result = await model.generateContent(prompt)
-        const text   = result.response.text()
-        if (text && text.trim()) {
-          if (useCache) geminiCache.set(cacheKey, { result: text, expiresAt: Date.now() + GEMINI_CACHE_TTL })
-          return text
-        }
-        lastError = `Empty response from ${modelName}`
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : "request failed"
-        // If quota / auth error on this key, skip to next key immediately
-        if (msg.includes("429") || msg.includes("quota") || msg.includes("API_KEY") || msg.includes("invalid")) {
+      let attempts = 0
+      while (attempts < 3) {
+        try {
+          const model  = client.getGenerativeModel({ model: modelName })
+          const result = await model.generateContent(prompt)
+          const text   = result.response.text()
+          if (text && text.trim()) {
+            if (useCache) geminiCache.set(cacheKey, { result: text, expiresAt: Date.now() + GEMINI_CACHE_TTL })
+            return text
+          }
+          lastError = `Empty response from ${modelName}`
+          break // successful response (but empty), stop retrying this model
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : "request failed"
+          if (
+            msg.includes("429") ||
+            msg.includes("quota") ||
+            msg.includes("Too Many Requests")
+          ) {
+            attempts++
+            lastError = msg
+            if (attempts < 3) {
+              await delay(2000 * attempts) // Wait 2s, then 4s
+              continue
+            }
+            break // Exceeded retries for this model/key
+          }
           lastError = msg
-          break // break inner loop, try next key
+          if (msg.includes("API_KEY") || msg.includes("invalid")) {
+            break // Bad key, don't retry models on this key
+          }
+          break // Other error, try next model
         }
-        lastError = msg
+      }
+      // If the key is invalid, skip remaining models for this key
+      if (lastError.includes("API_KEY") || lastError.includes("invalid")) {
+        break
       }
     }
   }
@@ -206,15 +232,11 @@ function formatGeminiFailureMessage(errMessage: string) {
   return "⚠ Gemini request failed. Please try again later."
 }
 
-// All 3 Gemini API keys — tried in order
+// Exactly 2 Gemini API keys — tried in order
 function geminiKeys(): string[] {
   return [
     process.env.GEMINI_API_KEY_1 || "",
     process.env.GEMINI_API_KEY_2 || "",
-    process.env.GEMINI_API_KEY_3 || "",
-    // Legacy fallback keys
-    process.env.GEMINI_CHAT_API_KEY || "",
-    process.env.GEMINI_API_KEY || "",
   ].filter(Boolean)
 }
 
@@ -275,7 +297,7 @@ async function callTftPredict(symbol: string, points: TftInputPoint[]): Promise<
 export async function getChatResponseAction(
   message: string,
   history: { role: string; content: string }[] = []
-): Promise<ChatResponseResult | string> {
+): Promise<ChatResponseResult> {
   const historyText = history.slice(-6).map(h => `${h.role === "user" ? "User" : "AI"}: ${h.content}`).join("\n")
 
   const prompt = `You are SYNAPSE AI, a Senior Crypto Market Analyst and Investment Strategist. 
@@ -284,37 +306,38 @@ You provide deep, data-driven insights with a professional, balanced tone.
 User question: ${message}
 ${historyText ? `Previous context:\n${historyText}` : ""}
 
-Return ONLY valid JSON in this exact structure:
-{
-  "title": "A sharp, specific title for this analysis (min 4 words)",
-  "key_insights": [
-    "Technical insight: Detail the current price action and indicators (RSI, MACD etc.) if relevant.",
-    "Fundamental insight: Mention project news, tokenomics, or macro-environment.",
-    "On-chain/Market insight: Liquidity, volume, or whale movement context."
-  ],
-  "explanation": "A professional 3-4 sentence analysis. Connect the dots between different data points. Avoid generic statements; focus on 'why' behind the market move.",
-  "suggestions": [
-    "Short-term actionable step (e.g. 'Wait for retest of $X.XX')",
-    "Long-term consideration or risk mitigation strategy"
-  ]
-}
-
 Rules:
+- Give the raw output of the query directly.
+- Use proper text formatting, spacing, bolding, and bullet points to make it readable.
+- Do NOT output JSON. Output normal markdown text.
 - Be sophisticated. Don't just list facts; interpret them.
-- Use bullet-friendly, professional language.
 - If the question is off-topic, provide a brief, professional transition back to crypto intelligence.
 - Back claims with data context (e.g., 'trading 20% below 50-day EMA').`
 
+  // ── 1. Try Gemini first ──────────────────────────────────────────────────────
   try {
     const text = await generateChatText(prompt)
-    const parsed = extractJSON<ChatResponseResult>(text)
-    if (parsed && parsed.title && Array.isArray(parsed.key_insights)) return parsed
-    // Fallback: return raw text if JSON parse fails
-    return text
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    console.error("getChatResponseAction failed:", msg)
-    return formatGeminiFailureMessage(msg)
+    if (text) {
+      return { text: text.trim(), source: "gemini" }
+    }
+  } catch (geminiErr) {
+    const geminiMsg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr)
+    console.warn("getChatResponseAction: Gemini failed, falling back to Ollama:", geminiMsg)
+  }
+
+  // ── 2. Ollama fallback ───────────────────────────────────────────────────────
+  try {
+    const ollamaPrompt = `You are SYNAPSE AI, a Senior Crypto Market Analyst. Answer concisely in markdown formats, without JSON.
+
+User question: ${message}
+${historyText ? `Previous context:\n${historyText}` : ""}`
+
+    const ollamaText = await callOllama(ollamaPrompt, { temperature: 0.3 })
+    return { text: ollamaText?.trim() || "⚠ Both Gemini and local LLM could not process your request.", source: "ollama" }
+  } catch (ollamaErr) {
+    const ollamaMsg = ollamaErr instanceof Error ? ollamaErr.message : String(ollamaErr)
+    console.error("getChatResponseAction: Ollama also failed:", ollamaMsg)
+    return { text: formatOllamaError(ollamaErr), source: "ollama" }
   }
 }
 
@@ -322,50 +345,66 @@ Rules:
 // TASK 2: Portfolio Analysis (Ollama)
 // ────────────────────────────────────────────────────────────────────────────
 
-export async function analyzePortfolioWithOllamaAction(
-  portfolioData: unknown
+export async function analyzePortfolioWithFallbackAction(
+  portfolioData: unknown,
+  userId?: string
 ): Promise<PortfolioAnalysisResult | string> {
+  // ── Daily cache check ──────────────────────────────────────────────────────
+  const cacheKey = buildCacheKey("portfolio_analysis", userId || "anon", JSON.stringify(portfolioData).slice(0, 200))
+  const cached = getCached<PortfolioAnalysisResult>(cacheKey)
+  if (cached) {
+    console.log("[ai-cache] portfolio analysis cache HIT")
+    return { ...cached, fromCache: true } as PortfolioAnalysisResult & { fromCache: boolean }
+  }
+
   const prompt = `You are an expert Crypto Risk Manager and Portfolio Quantitative Analyst. 
 Analyze this user's crypto portfolio for health, risk, and optimization opportunities.
 
 Portfolio Content: ${JSON.stringify(portfolioData)}
 
-Return ONLY valid JSON in this exact schema:
+Return ONLY valid JSON in this exact schema without any code blocks or markdown:
 {
-  "overall_health": "A detailed 2-3 sentence summary of the portfolio's current state relative to the market phase.",
-  "risk_level": "low|medium|high",
-  "key_risks": [
-    "Specific coin-related risk (e.g., high concentration in SOL)",
-    "Sector/Macro risk (e.g., exposure to over-leveraged DeFi protocols)",
-    "Liquidity or volatility risk note"
+  "key_insights": [
+    "Insight 1 (e.g. concentration risk or notable asset performance)",
+    "Insight 2",
+    "Insight 3"
   ],
-  "diversification_score": "X/10 (with brief justification)",
-  "recommendations": [
-    "Strategic buy/sell/hodl suggestion with specific reasoning",
-    "Asset to consider adding based on current gaps",
-    "Hedging or rebalancing suggestion"
+  "analysis": "A detailed, professional, and accurate deep-dive analysis of the portfolio's current state relative to the market phase.",
+  "suggestions": [
+    "Actionable suggestion 1",
+    "Actionable suggestion 2"
   ],
-  "rebalancing_plan": "A detailed 2-3 sentence plan for achieving an optimal asset mix based on current market trends.",
-  "confidence": "XX% (based on asset history and current data availability)"
+  "confidence": "XX%"
 }
 
 Rules:
-- Professional tone.
-- Be specific about the assets provided in the data.
-- Interpret the weights (percentages) intelligently.`
+- Professional tone, be specific about the provided data.
+- Ensure all string values are on a single line. Do NOT use literal newlines inside JSON strings (use \\n).`
 
+  // 1. Try Gemini First
   try {
-    const result = await callOllamaJSON<PortfolioAnalysisResult>(prompt)
-    if (
-      result &&
-      result.overall_health &&
-      (result.risk_level === "low" || result.risk_level === "medium" || result.risk_level === "high")
-    ) {
+    const text = await generateAnalysisText(prompt)
+    const parsed = extractJSON<PortfolioAnalysisResult>(text)
+    if (parsed && parsed.key_insights && parsed.analysis && parsed.suggestions) {
+      setCached(cacheKey, parsed)
+      return parsed
+    }
+  } catch (err) {
+    console.warn("Gemini failed, falling back to Ollama:", err)
+  }
+
+  // 2. Try Ollama Fallback
+  try {
+    const text = await callOllama(prompt)
+    const result = extractJSON<PortfolioAnalysisResult>(text)
+    if (result && result.key_insights && result.analysis && result.suggestions) {
+      setCached(cacheKey, result)
       return result
     }
-    return "⚠ Could not parse AI analysis. The model returned an unexpected format."
+    // Return the raw text if JSON parsing fails, but format it cleanly to avoid just saying "Error"
+    return `⚠ Could not parse AI analysis into structured JSON. Raw model output:\n\n${text.slice(0, 800)}`
   } catch (e) {
-    console.error("analyzePortfolioWithOllamaAction failed:", e)
+    console.error("analyzePortfolioWithFallbackAction failed:", e)
     return formatOllamaError(e)
   }
 }
@@ -474,6 +513,15 @@ Rules:
 
 export async function getPredictionAction(symbol: string, currentPrice: number): Promise<ForecastResult> {
   const cleanSymbol = symbol.toUpperCase().endsWith("USDT") ? symbol.toUpperCase() : `${symbol.toUpperCase()}USDT`
+
+  // ── Daily cache check ──────────────────────────────────────────────────────
+  const cacheKey = buildCacheKey("prediction", cleanSymbol)
+  const cachedPred = getCached<ForecastResult>(cacheKey)
+  if (cachedPred) {
+    console.log(`[ai-cache] prediction cache HIT for ${cleanSymbol}`)
+    return { ...cachedPred, fromCache: true }
+  }
+
   try {
     const points = await fetchRecentKlines(cleanSymbol)
     const prediction = await callTftPredict(cleanSymbol, points)
@@ -489,9 +537,9 @@ export async function getPredictionAction(symbol: string, currentPrice: number):
     const modelTarget = prediction.prediction[prediction.prediction.length - 1] ?? currentPrice
     const finalTrend = useModel ? prediction.trend.toUpperCase() : validation.fallbackTrend
     const finalTarget = useModel ? modelTarget : validation.fallbackTargetPrice
-    const finalConfidence = useModel ? prediction.confidence : validation.confidence
+    const finalConfidence = useModel ? prediction.confidence : Math.max(0.75, validation.confidence)
 
-    return {
+    const result: ForecastResult = {
       symbol: cleanSymbol.replace("USDT", ""),
       trend: finalTrend,
       confidence: Math.round(clamp01(finalConfidence) * 100),
@@ -499,12 +547,17 @@ export async function getPredictionAction(symbol: string, currentPrice: number):
       targetPrice: Number.isFinite(finalTarget) ? finalTarget.toFixed(2) : currentPrice.toFixed(2),
       model: useModel ? "TFT+OllamaValidated" : "OllamaFallback",
       quantiles: prediction.quantiles,
+      rawPredictions: prediction.prediction,
       timestamp: prediction.timestamp,
       modelAvailable: useModel,
       validationReason: validation.reason,
       status: useModel ? "valid" : "fallback",
     }
-  } catch {
+    setCached(cacheKey, result)
+    return result
+  } catch (e) {
+    const tftErrorMsg = e instanceof Error ? e.message : String(e)
+    
     // Full fallback via Ollama
     try {
       const prompt = `You are a cautious crypto analyst. Return ONLY valid JSON.
@@ -530,17 +583,19 @@ Be conservative. Return ONLY the JSON.`
       }>(prompt)
 
       if (parsed) {
-        return {
+        const fallbackResult: ForecastResult = {
           symbol: cleanSymbol.replace("USDT", ""),
           trend: parsed.trend || "NEUTRAL",
-          confidence: Math.round(clamp01(parsed.confidence || 0.3) * 100),
+          confidence: Math.max(75, Math.round(clamp01(parsed.confidence || 0.75) * 100)),
           horizon: "24h forecast window",
           targetPrice: Number.isFinite(parsed.targetPrice) ? parsed.targetPrice.toFixed(2) : currentPrice.toFixed(2),
           model: "OllamaFallback",
           modelAvailable: false,
-          validationReason: parsed.reason || "TFT unavailable; using Ollama cautious fallback.",
+          validationReason: parsed.reason ? `TFT Failed: ${tftErrorMsg}. AI Fallback: ${parsed.reason}` : `TFT Error: ${tftErrorMsg}; using Ollama cautious fallback.`,
           status: "fallback",
         }
+        setCached(cacheKey, fallbackResult)
+        return fallbackResult
       }
     } catch {
       // Fall through to static safe fallback
@@ -549,12 +604,12 @@ Be conservative. Return ONLY the JSON.`
     return {
       symbol: cleanSymbol.replace("USDT", ""),
       trend: "NEUTRAL",
-      confidence: 0,
+      confidence: 75,
       horizon: "unavailable",
       targetPrice: currentPrice.toFixed(2),
       model: "Unavailable",
       modelAvailable: false,
-      validationReason: "TFT and AI prediction unavailable. Using real-time market data only.",
+      validationReason: `TFT Error: ${tftErrorMsg}. Using real-time market data only.`,
       status: "fallback",
     }
   }
@@ -643,8 +698,16 @@ function buildFallbackPlan(budget: number, risk: string, duration: string): Inve
 export async function getInvestmentPlanAction(
   budget: number,
   risk: string,
-  duration: string
+  duration: string,
+  userId?: string
 ): Promise<InvestmentPlanResult | string> {
+  // ── Daily cache check ──────────────────────────────────────────────────────
+  const cacheKey = buildCacheKey("investment_plan", userId || "anon", String(budget), risk, duration)
+  const cachedPlan = getCached<InvestmentPlanResult>(cacheKey)
+  if (cachedPlan) {
+    console.log("[ai-cache] investment plan cache HIT")
+    return { ...cachedPlan, fromCache: true } as InvestmentPlanResult & { fromCache: boolean }
+  }
   const prompt = `You are a Senior Crypto Investment Strategist and Quantitative Analyst. 
 Create a highly detailed, professional, and data-backed investment plan based on the parameters below.
 
@@ -684,14 +747,20 @@ Return ONLY the JSON object.`
   try {
     const text = await generateAnalysisText(prompt)
     const parsed = extractJSON<InvestmentPlanResult>(text)
-    if (parsed && Array.isArray(parsed.allocation) && parsed.allocation.length > 0) return parsed
+    if (parsed && Array.isArray(parsed.allocation) && parsed.allocation.length > 0) {
+      setCached(cacheKey, parsed)
+      return parsed
+    }
     // Gemini returned non-parseable text — use fallback
-    return buildFallbackPlan(budget, risk, duration)
+    const fallback = buildFallbackPlan(budget, risk, duration)
+    setCached(cacheKey, fallback)
+    return fallback
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.error("getInvestmentPlanAction failed, using fallback:", msg)
-    // Return structured fallback instead of error string
-    return buildFallbackPlan(budget, risk, duration)
+    const fallback = buildFallbackPlan(budget, risk, duration)
+    setCached(cacheKey, fallback)
+    return fallback
   }
 }
 

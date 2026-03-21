@@ -5,10 +5,10 @@ import {
   Plus, Trash2, Edit3, TrendingUp, TrendingDown,
   Brain, Zap, Target, Loader2, PieChart as PieIcon, RefreshCw,
   PackageOpen, Download, FileText, ShieldAlert, CheckCircle2,
-  AlertTriangle, ChevronRight, XCircle
+  AlertTriangle, ChevronRight, XCircle, ChevronDown, ChevronUp, BarChart2
 } from "lucide-react"
 import {
-  analyzePortfolioWithOllamaAction,
+  analyzePortfolioWithFallbackAction,
   getPredictionAction,
   getInvestmentPlanAction,
   type PortfolioAnalysisResult,
@@ -110,64 +110,51 @@ function PortfolioAnalysisPanel({ data }: { data: PortfolioAnalysisResult }) {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-2">
           <Brain className="h-5 w-5 text-purple-400" />
-          <h3 className="font-semibold text-purple-300">AI Portfolio Analysis</h3>
+          <h3 className="font-semibold text-purple-300">Deep AI Portfolio Analysis</h3>
           <span className="text-xs text-muted-foreground border border-border px-2 py-0.5 rounded-full">
-            Ollama · llama3.1:8b
+            Hybrid AI (Gemini / Local)
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <RiskBadge level={data.risk_level} />
           <span className="text-xs text-muted-foreground">Confidence: {data.confidence}</span>
         </div>
       </div>
 
-      {/* Portfolio Health */}
+      {/* Analysis */}
       <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
         <p className="text-xs font-semibold text-muted-foreground mb-1 flex items-center gap-1.5">
-          <CheckCircle2 className="h-3 w-3 text-blue-400" /> Portfolio Health
+          <CheckCircle2 className="h-3 w-3 text-blue-400" /> Deep Analysis
         </p>
-        <p className="text-sm text-foreground leading-relaxed">{data.overall_health}</p>
+        <p className="text-sm text-foreground leading-relaxed">{data.analysis}</p>
       </div>
 
       <div className="grid sm:grid-cols-2 gap-4">
-        {/* Key Risks */}
-        <div className="rounded-xl bg-red-500/5 border border-red-500/20 p-4">
-          <p className="text-xs font-semibold text-red-400 mb-2 flex items-center gap-1.5">
-            <ShieldAlert className="h-3 w-3" /> Key Risks
+        {/* Key Insights */}
+        <div className="rounded-xl bg-blue-500/5 border border-blue-500/20 p-4">
+          <p className="text-xs font-semibold text-blue-400 mb-2 flex items-center gap-1.5">
+            <Target className="h-3 w-3" /> Key Insights
           </p>
           <ul className="space-y-1.5">
-            {data.key_risks?.map((risk, i) => (
+            {data.key_insights?.map((insight, i) => (
               <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
-                <span className="text-red-400 mt-0.5">•</span> {risk}
+                <span className="text-blue-400 mt-0.5">•</span> {insight}
               </li>
             ))}
           </ul>
         </div>
 
-        {/* Recommendations */}
+        {/* Suggestions */}
         <div className="rounded-xl bg-green-500/5 border border-green-500/20 p-4">
           <p className="text-xs font-semibold text-green-400 mb-2 flex items-center gap-1.5">
-            <ChevronRight className="h-3 w-3" /> Recommendations
+            <ChevronRight className="h-3 w-3" /> Suggestions
           </p>
           <ul className="space-y-1.5">
-            {data.recommendations?.map((rec, i) => (
+            {data.suggestions?.map((rec, i) => (
               <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
                 <span className="text-green-400 font-bold">{i + 1}.</span> {rec}
               </li>
             ))}
           </ul>
-        </div>
-      </div>
-
-      {/* Diversification + Rebalancing */}
-      <div className="grid sm:grid-cols-2 gap-4">
-        <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
-          <p className="text-xs font-semibold text-muted-foreground mb-1">Diversification Score</p>
-          <p className="text-sm font-bold text-blue-400">{data.diversification_score}</p>
-        </div>
-        <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
-          <p className="text-xs font-semibold text-muted-foreground mb-1">Rebalancing Plan</p>
-          <p className="text-xs text-muted-foreground leading-relaxed">{data.rebalancing_plan}</p>
         </div>
       </div>
     </div>
@@ -251,11 +238,14 @@ export default function PortfolioPage() {
 
   const [analysis, setAnalysis] = useState<PortfolioAnalysisResult | string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
+  const [analysisFromCache, setAnalysisFromCache] = useState(false)
   const [predictions, setPredictions] = useState<Record<string, ForecastResult>>({})
   const [predicting, setPredicting] = useState<string | null>(null)
+  const [showRawPredictions, setShowRawPredictions] = useState<Record<string, boolean>>({})
   const [showPlanner, setShowPlanner] = useState(false)
   const [planForm, setPlanForm] = useState({ budget: "", risk: "Moderate", duration: "6 months" })
   const [plan, setPlan] = useState<InvestmentPlanResult | string | null>(null)
+  const [planFromCache, setPlanFromCache] = useState(false)
   const [planning, setPlanning] = useState(false)
 
   useEffect(() => {
@@ -281,12 +271,17 @@ export default function PortfolioPage() {
         }
       })
     )
+    sessionStorage.setItem("portfolioRefreshTime", Date.now().toString())
     setRefreshingPrices(false)
   }, [user, assets])
 
   useEffect(() => {
     if (!loadingAssets && assets.length > 0) {
-      refreshPrices()
+      const lastRefresh = sessionStorage.getItem("portfolioRefreshTime")
+      const now = Date.now()
+      if (!lastRefresh || now - parseInt(lastRefresh) > 60000) {
+        refreshPrices()
+      }
       const interval = setInterval(refreshPrices, 30000)
       return () => clearInterval(interval)
     }
@@ -314,13 +309,17 @@ export default function PortfolioPage() {
 
   const handleAnalyze = async () => {
     setAnalyzing(true)
+    setAnalysisFromCache(false)
     const data = assets.map((a) => ({
       symbol: a.symbol, quantity: a.quantity,
       avgBuy: a.buyPrice, currentPrice: a.currentPrice,
       pnlPct: (((a.currentPrice - a.buyPrice) / a.buyPrice) * 100).toFixed(2) + "%",
       allocation: ((a.quantity * a.currentPrice) / assets.reduce((s, x) => s + x.quantity * (x.currentPrice || x.buyPrice), 0) * 100).toFixed(1) + "%",
     }))
-    const result = await analyzePortfolioWithOllamaAction(data)
+    const result = await analyzePortfolioWithFallbackAction(data, user?.uid)
+    if (typeof result !== "string" && (result as PortfolioAnalysisResult & { fromCache?: boolean }).fromCache) {
+      setAnalysisFromCache(true)
+    }
     setAnalysis(result)
     setAnalyzing(false)
   }
@@ -335,7 +334,11 @@ export default function PortfolioPage() {
   const handlePlan = async () => {
     if (!planForm.budget) return
     setPlanning(true)
-    const result = await getInvestmentPlanAction(parseFloat(planForm.budget), planForm.risk, planForm.duration)
+    setPlanFromCache(false)
+    const result = await getInvestmentPlanAction(parseFloat(planForm.budget), planForm.risk, planForm.duration, user?.uid)
+    if (typeof result !== "string" && (result as InvestmentPlanResult & { fromCache?: boolean }).fromCache) {
+      setPlanFromCache(true)
+    }
     setPlan(result)
     setPlanning(false)
   }
@@ -534,7 +537,14 @@ export default function PortfolioPage() {
             <p className="text-sm text-red-400">{analysis}</p>
           </div>
         ) : (
-          <PortfolioAnalysisPanel data={analysis} />
+          <div>
+            {analysisFromCache && (
+              <div className="mb-2 flex items-center gap-1.5 text-xs text-blue-400 px-1">
+                <span>📦</span> Cached result from today — no new AI call needed
+              </div>
+            )}
+            <PortfolioAnalysisPanel data={analysis} />
+          </div>
         )
       )}
 
@@ -545,33 +555,82 @@ export default function PortfolioPage() {
             <Zap className="h-4 w-4 text-blue-400" /> TFT-PELT Predictions
           </h3>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {Object.values(predictions).map((pred) => (
-              <div key={pred.symbol} className="rounded-xl border border-border/50 p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="font-bold">{pred.symbol}</span>
-                  <TrendBadge type={pred.trend} />
+            {Object.values(predictions).map((pred) => {
+              const isRawOpen = showRawPredictions[pred.symbol] || false
+              const raw = pred.rawPredictions || []
+              return (
+                <div key={pred.symbol} className="rounded-xl border border-border/50 p-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="font-bold">{pred.symbol}</span>
+                    <TrendBadge type={pred.trend} />
+                  </div>
+                  <div className="mb-2 flex items-center gap-2 flex-wrap">
+                    <ModelBadge status={pred.status} />
+                    {pred.fromCache && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400">📦 Cached today</span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Confidence</span>
+                      <span className="font-medium">{pred.confidence}%</span>
+                    </div>
+                    <div className="w-full bg-secondary rounded-full h-1.5">
+                      <div className="h-1.5 rounded-full bg-blue-500" style={{ width: `${pred.confidence}%` }} />
+                    </div>
+                    <div className="flex justify-between pt-1">
+                      <span className="text-muted-foreground">Target</span>
+                      <span className="font-medium text-blue-400">${parseFloat(pred.targetPrice).toLocaleString()}</span>
+                    </div>
+                  </div>
+                  {pred.validationReason && (
+                    <p className="mt-2 text-[10px] text-muted-foreground border-t border-border/30 pt-2 leading-relaxed">
+                      {pred.validationReason}
+                    </p>
+                  )}
+
+                  {/* Raw TFT Prediction Values Toggle */}
+                  {raw.length > 0 && (
+                    <div className="mt-3 border-t border-border/30 pt-3">
+                      <button
+                        onClick={() => setShowRawPredictions(prev => ({ ...prev, [pred.symbol]: !isRawOpen }))}
+                        className="flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-blue-400 transition-colors w-full"
+                      >
+                        <BarChart2 className="h-3 w-3" />
+                        Show Raw Model Predictions
+                        {isRawOpen ? <ChevronUp className="h-3 w-3 ml-auto" /> : <ChevronDown className="h-3 w-3 ml-auto" />}
+                      </button>
+                      {isRawOpen && (
+                        <div className="mt-2 space-y-1">
+                          <p className="text-[10px] text-muted-foreground font-semibold mb-1.5">Step-by-step TFT price predictions (hourly):</p>
+                          <div className="max-h-[180px] overflow-y-auto space-y-1">
+                            {raw.map((val, i) => (
+                              <div key={i} className="flex justify-between text-[11px] px-2 py-0.5 rounded bg-secondary/30">
+                                <span className="text-muted-foreground">T+{i + 1}h</span>
+                                <span className="font-mono font-medium text-blue-300">${val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              </div>
+                            ))}
+                          </div>
+                          {pred.quantiles && (
+                            <div className="mt-2 p-2 rounded-lg bg-secondary/20 text-[10px] space-y-1">
+                              <p className="font-semibold text-muted-foreground">Quantile Bounds (last step):</p>
+                              <div className="flex justify-between">
+                                <span className="text-green-400">Low (10th %ile)</span>
+                                <span className="font-mono">${(pred.quantiles.low.at(-1) ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-red-400">High (90th %ile)</span>
+                                <span className="font-mono">${(pred.quantiles.high.at(-1) ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="mb-2"><ModelBadge status={pred.status} /></div>
-                <div className="space-y-1.5 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Confidence</span>
-                    <span className="font-medium">{pred.confidence}%</span>
-                  </div>
-                  <div className="w-full bg-secondary rounded-full h-1.5">
-                    <div className="h-1.5 rounded-full bg-blue-500" style={{ width: `${pred.confidence}%` }} />
-                  </div>
-                  <div className="flex justify-between pt-1">
-                    <span className="text-muted-foreground">Target</span>
-                    <span className="font-medium text-blue-400">${parseFloat(pred.targetPrice).toLocaleString()}</span>
-                  </div>
-                </div>
-                {pred.validationReason && (
-                  <p className="mt-2 text-[10px] text-muted-foreground border-t border-border/30 pt-2 leading-relaxed">
-                    {pred.validationReason}
-                  </p>
-                )}
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}
@@ -617,7 +676,14 @@ export default function PortfolioPage() {
                   <p className="text-sm whitespace-pre-wrap leading-relaxed text-muted-foreground">{plan}</p>
                 </div>
               ) : (
-                <InvestmentPlanPanel plan={plan} />
+                <div>
+                  {planFromCache && (
+                    <div className="mb-2 flex items-center gap-1.5 text-xs text-blue-400">
+                      <span>📦</span> Cached result from today
+                    </div>
+                  )}
+                  <InvestmentPlanPanel plan={plan} />
+                </div>
               )
             )}
           </div>
