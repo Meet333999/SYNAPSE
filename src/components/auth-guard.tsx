@@ -28,7 +28,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{background: "hsl(222, 47%, 8%)"}}>
+      <div className="min-h-screen flex items-center justify-center bg-card">
         <div className="flex flex-col items-center gap-4">
           <div className="relative">
             <div className="h-12 w-12 rounded-xl bg-blue-600 flex items-center justify-center animate-pulse">

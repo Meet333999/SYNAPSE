@@ -141,7 +141,7 @@ export default function LandingPage() {
         {/* Stats row */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-16 max-w-2xl mx-auto">
           {STATS.map(s => (
-            <div key={s.label} className="rounded-2xl border border-border/60 p-4" style={{ background: "hsl(222, 47%, 13%)" }}>
+            <div key={s.label} className="rounded-2xl border border-border/60 p-4 bg-card">
               <p className="text-2xl font-bold text-blue-400">{s.value}</p>
               <p className="text-xs text-muted-foreground mt-1">{s.label}</p>
             </div>
@@ -171,7 +171,7 @@ export default function LandingPage() {
 
       {/* Security section */}
       <section className="max-w-6xl mx-auto px-4 py-8 pb-16">
-        <div className="rounded-2xl border border-border/60 p-8 sm:p-12 flex flex-col sm:flex-row items-center gap-8" style={{ background: "hsl(222, 47%, 12%)" }}>
+        <div className="rounded-2xl border border-border/60 p-8 sm:p-12 flex flex-col sm:flex-row items-center gap-8 bg-card">
           <div className="h-16 w-16 rounded-2xl bg-green-500/15 border border-green-500/30 flex items-center justify-center flex-shrink-0">
             <ShieldCheck className="h-8 w-8 text-green-400" />
           </div>

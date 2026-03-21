@@ -60,19 +60,34 @@ const ALL_WATCHLIST_COINS: Record<string, { name: string; icon: string }> = {
 
 const TIME_FILTERS = ["1D", "7D", "1M", "3M", "1Y"]
 
-function generateMockHistory(base: number, points = 50) {
+function generateMockHistory(base: number, points = 50, filter = "1D") {
   const data = []
   let val = base * 0.9
+  const now = new Date()
+  
+  let step = 1000 * 60 * 30 // 1D: 30 mins
+  if (filter === "7D") step = 1000 * 60 * 60 * 3 // 7D: 3 hours
+  if (filter === "1M") step = 1000 * 60 * 60 * 12 // 1M: 12 hours
+  if (filter === "3M") step = 1000 * 60 * 60 * 24 * 2 // 3M: 2 days
+  if (filter === "1Y") step = 1000 * 60 * 60 * 24 * 7 // 1Y: 1 week
+
+  const startTime = now.getTime() - (points * step)
+
   for (let i = 0; i < points; i++) {
     val = val + (Math.random() - 0.48) * val * 0.02
-    data.push({ time: i, price: Math.max(val, base * 0.5) })
+    const d = new Date(startTime + (i * step))
+    let timeStr = `${d.getHours()}:${d.getMinutes().toString().padStart(2, '0')}`
+    if (filter === "1M" || filter === "3M" || filter === "1Y") {
+      timeStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    }
+    data.push({ time: timeStr, price: Math.max(val, base * 0.5) })
   }
   return data
 }
 
 function StatCard({ title, value, sub, icon: Icon, trend }: any) {
   return (
-    <div className="rounded-2xl border border-border/60 bg-card p-5" style={{ background: "hsl(222, 47%, 13%)" }}>
+    <div className="rounded-2xl border border-border/60 bg-card shadow-sm p-5">
       <div className="flex items-start justify-between mb-3">
         <p className="text-sm text-muted-foreground font-medium">{title}</p>
         <div className="p-2 rounded-lg bg-blue-600/10 border border-blue-500/20">
@@ -222,7 +237,7 @@ export default function DashboardPage() {
   const selectedCoin = coins[selected]
 
   useEffect(() => {
-    if (selectedCoin?.price) setChartData(generateMockHistory(selectedCoin.price))
+    if (selectedCoin?.price) setChartData(generateMockHistory(selectedCoin.price, 50, timeFilter))
   }, [selected, timeFilter]) // eslint-disable-line
 
   const availableToAdd = Object.keys(ALL_WATCHLIST_COINS).filter(s => !watchlist.includes(s))
@@ -244,7 +259,7 @@ export default function DashboardPage() {
       </div>
 
       {/* ★ Watchlist Section */}
-      <div className="rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
+      <div className="rounded-2xl border border-border/60 overflow-hidden bg-card shadow-sm">
         <div className="flex items-center justify-between p-5 border-b border-border/60">
           <h2 className="text-base font-semibold flex items-center gap-2">
             <Star className="h-4 w-4 text-yellow-400 fill-yellow-400" />
@@ -256,7 +271,7 @@ export default function DashboardPage() {
               <button
                 onClick={analyzeWatchlist}
                 disabled={analyzingWatchlist}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 transition-colors disabled:opacity-50"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border border-transparent dark:border-purple-500/30 bg-purple-600 text-white hover:bg-purple-700 dark:bg-purple-600/20 dark:text-purple-300 dark:hover:bg-purple-600/30 transition-colors disabled:opacity-50"
               >
                 {analyzingWatchlist ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Brain className="h-3.5 w-3.5" />}
                 AI Analyze
@@ -317,9 +332,8 @@ export default function DashboardPage() {
                   className={`relative rounded-2xl p-4 border text-left transition-all group ${
                     isSelected
                       ? "border-yellow-500/50 bg-yellow-600/10 shadow-lg shadow-yellow-500/5"
-                      : "border-border/60 hover:border-border"
+                      : "border-border/60 hover:border-border bg-card shadow-sm"
                   }`}
-                  style={{ background: isSelected ? undefined : "hsl(222, 47%, 15%)" }}
                 >
                   <button
                     onClick={() => removeFromWatchlist(sym)}
@@ -351,12 +365,12 @@ export default function DashboardPage() {
 
         {/* Watchlist AI Analysis */}
         {watchlistAnalysis && (
-          <div className="mx-5 mb-5 rounded-xl border border-purple-500/20 bg-purple-600/5 p-4">
+          <div className="mx-5 mb-5 rounded-xl border border-purple-200 dark:border-purple-500/20 bg-purple-50 dark:bg-purple-600/5 p-4 shadow-sm dark:shadow-none">
             <div className="flex items-center gap-2 mb-3">
-              <Brain className="h-4 w-4 text-purple-400" />
-              <h4 className="font-semibold text-sm text-purple-300">Watchlist AI Insight</h4>
+              <Brain className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+              <h4 className="font-semibold text-sm text-purple-800 dark:text-purple-300">Watchlist AI Insight</h4>
             </div>
-            <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">{watchlistAnalysis}</p>
+            <p className="text-sm text-foreground/90 dark:text-muted-foreground whitespace-pre-wrap leading-relaxed">{watchlistAnalysis}</p>
           </div>
         )}
       </div>
@@ -389,9 +403,8 @@ export default function DashboardPage() {
                   className={`w-full rounded-2xl p-4 border text-left transition-all hover:scale-[1.02] ${
                     isSelected
                       ? "border-blue-500/50 bg-blue-600/10 shadow-lg shadow-blue-500/10"
-                      : "border-border/60 hover:border-border"
+                      : "border-border/60 hover:border-border bg-card shadow-sm"
                   }`}
-                  style={{ background: isSelected ? undefined : "hsl(222, 47%, 13%)" }}
                 >
                   <div className="flex items-center justify-between mb-3">
                     <span className="text-lg font-bold leading-none">{c.icon}</span>
@@ -426,7 +439,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Detailed Chart */}
-      <div className="rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
+      <div className="rounded-2xl border border-border/60 overflow-hidden bg-card shadow-sm">
         <div className="flex items-start justify-between p-5 border-b border-border/60">
           <div>
             {selectedCoin && (
@@ -443,9 +456,7 @@ export default function DashboardPage() {
                 <p className="text-3xl font-bold">
                   ${selectedCoin.price < 1 ? selectedCoin.price.toFixed(4) : selectedCoin.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                 </p>
-                <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
-                  <span>H: <span className="text-green-400">${selectedCoin.high?.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span></span>
-                  <span>L: <span className="text-red-400">${selectedCoin.low?.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span></span>
+                <div className="mt-2 text-xs text-muted-foreground">
                   <span>Vol: {selectedCoin.volume}</span>
                 </div>
               </>
@@ -465,31 +476,70 @@ export default function DashboardPage() {
             ))}
           </div>
         </div>
-        <div className="p-5 h-[280px]">
+        <div className="p-5 h-[350px]">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
               <defs>
-                <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                <linearGradient id="priceGradientGreen" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                  <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="priceGradientRed" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} />
+                  <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-              <XAxis dataKey="time" hide />
-              <YAxis domain={["auto", "auto"]} hide />
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
+              <XAxis 
+                dataKey="time" 
+                tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} 
+                tickLine={false} 
+                axisLine={false} 
+                minTickGap={30} 
+              />
+              <YAxis 
+                domain={["auto", "auto"]} 
+                tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} 
+                tickLine={false} 
+                axisLine={false} 
+                tickFormatter={(val) => `$${val > 1000 ? (val/1000).toFixed(1) + 'k' : val}`} 
+                width={60} 
+              />
               <Tooltip content={<CustomTooltip />} />
               <Area
                 type="monotone"
                 dataKey="price"
-                stroke="#3b82f6"
+                stroke={selectedCoin?.change >= 0 ? "#10b981" : "#ef4444"}
                 strokeWidth={2}
-                fill="url(#priceGradient)"
+                fill={selectedCoin?.change >= 0 ? "url(#priceGradientGreen)" : "url(#priceGradientRed)"}
                 dot={false}
-                activeDot={{ r: 4, fill: "#3b82f6" }}
+                activeDot={{ r: 4, fill: selectedCoin?.change >= 0 ? "#10b981" : "#ef4444" }}
               />
             </AreaChart>
           </ResponsiveContainer>
         </div>
+        {selectedCoin && (
+          <div className="px-5 py-4 border-t border-border/60 bg-muted/20 grid grid-cols-3 gap-4">
+            <div>
+              <p className="text-xs text-muted-foreground mb-1">Current Price</p>
+              <p className="text-sm font-bold text-foreground">
+                ${selectedCoin.price < 1 ? selectedCoin.price.toFixed(4) : selectedCoin.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground mb-1">Period High</p>
+              <p className="text-sm font-bold text-green-400">
+                ${selectedCoin.high?.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground mb-1">Period Low</p>
+              <p className="text-sm font-bold text-red-400">
+                ${selectedCoin.low?.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              </p>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

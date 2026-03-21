@@ -1,24 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --background: 222 47% 11%;
+  --background: 227 19% 9%;
   --foreground: 213 31% 91%;
-  --card: 222 47% 13%;
+  --card: 226 20% 13%;
   --card-foreground: 213 31% 91%;
-  --popover: 222 47% 11%;
+  --popover: 226 20% 13%;
   --popover-foreground: 213 31% 91%;
   --primary: 217 91% 60%;
-  --primary-foreground: 222 47% 11%;
-  --secondary: 222 47% 18%;
+  --primary-foreground: 227 19% 9%;
+  --secondary: 226 20% 18%;
   --secondary-foreground: 213 31% 91%;
-  --muted: 222 47% 18%;
+  --muted: 226 20% 18%;
   --muted-foreground: 215 16% 57%;
   --accent: 217 91% 60%;
   --accent-foreground: 222 47% 11%;
   --destructive: 0 62% 50%;
   --destructive-foreground: 213 31% 91%;
-  --border: 222 47% 22%;
-  --input: 222 47% 18%;
+  --border: 226 20% 20%;
+  --input: 226 20% 20%;
   --ring: 217 91% 60%;
   --radius: 0.75rem;
   /* sidebar: 0 on mobile, full width on md+ */
@@ -34,25 +34,27 @@ button, a[role="button"] { min-height: 36px; }
 
 
 .light {
-  --background: 210 40% 98%;
-  --foreground: 222 47% 11%;
+  --background: 220 14% 96%;
+  --foreground: 227 19% 9%;
   --card: 0 0% 100%;
-  --card-foreground: 222 47% 11%;
+  --card-foreground: 227 19% 9%;
   --popover: 0 0% 100%;
-  --popover-foreground: 222 47% 11%;
+  --popover-foreground: 227 19% 9%;
   --primary: 217 91% 60%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 210 40% 94%;
-  --secondary-foreground: 222 47% 11%;
-  --muted: 210 40% 94%;
+  --secondary: 220 14% 92%;
+  --secondary-foreground: 227 19% 9%;
+  --muted: 220 14% 92%;
   --muted-foreground: 215 16% 47%;
   --accent: 210 40% 94%;
   --accent-foreground: 222 47% 11%;
   --destructive: 0 84% 60%;
   --destructive-foreground: 0 0% 100%;
-  --border: 214 32% 88%;
-  --input: 214 32% 88%;
+  --border: 220 14% 90%;
+  --input: 220 14% 90%;
   --ring: 217 91% 60%;
+  --color-green-400: #12a05b;
+  --color-green-500: #12a05b;
 }
 
 @theme inline {
@@ -200,4 +202,18 @@ body {
 /* Chart tooltip */
 .recharts-tooltip-wrapper {
   outline: none !important;
+}
+
+/* Global Card Depth & Hover effects */
+.bg-card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.bg-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+}
+
+.light .bg-card:hover {
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.01);
 }

@@ -10,7 +10,7 @@ import {
 
 function SectionCard({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
+    <div className="rounded-2xl border border-border/60 overflow-hidden bg-card">
       <div className="flex items-center gap-3 px-5 py-4 border-b border-border/60">
         <Icon className="h-4 w-4 text-blue-400" />
         <h3 className="font-semibold text-sm">{title}</h3>

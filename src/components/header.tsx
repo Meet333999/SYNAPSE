@@ -170,7 +170,7 @@ export function Header({ title, onMenuClick, notifications }: HeaderProps) {
       {/* Search Overlay */}
       {searchOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh] bg-black/60 backdrop-blur-sm">
-          <div ref={wrapperRef} className="w-full max-w-lg mx-4 rounded-2xl border border-border/60 shadow-2xl overflow-hidden" style={{ background: "hsl(222, 47%, 12%)" }}>
+          <div ref={wrapperRef} className="w-full max-w-lg mx-4 rounded-2xl border border-border/60 shadow-2xl overflow-hidden bg-card">
             {/* Input */}
             <div className="flex items-center gap-3 px-5 py-4 border-b border-border/60">
               <Search className="h-5 w-5 text-muted-foreground shrink-0" />

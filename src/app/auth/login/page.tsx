@@ -44,7 +44,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden" style={{background: "hsl(222, 47%, 8%)"}}>
+    <div className="min-h-screen flex items-center justify-center relative overflow-hidden bg-card">
       {/* Animated Background */}
       <div className="absolute inset-0">
         <div className="absolute top-20 left-20 w-72 h-72 bg-blue-600/10 rounded-full blur-3xl floating" />
@@ -96,7 +96,7 @@ export default function LoginPage() {
               <div className="w-full border-t border-border" />
             </div>
             <div className="relative flex justify-center text-xs text-muted-foreground">
-              <span className="bg-transparent px-2" style={{background: "rgba(30,40,60,0.85)"}}>or continue with email</span>
+              <span className="bg-transparent px-2">or continue with email</span>
             </div>
           </div>
 

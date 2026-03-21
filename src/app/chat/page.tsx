@@ -41,29 +41,29 @@ function RawResponse({ content }: { content: string }) {
     <div className="text-sm leading-relaxed space-y-3 break-words">
       <ReactMarkdown
         components={{
-          h1: ({node, ...props}: any) => <h1 className="text-xl font-bold mt-4 mb-2 text-white" {...props} />,
-          h2: ({node, ...props}: any) => <h2 className="text-lg font-bold mt-4 mb-2 text-white" {...props} />,
-          h3: ({node, ...props}: any) => <h3 className="text-md font-bold mt-3 mb-1 text-white" {...props} />,
+          h1: ({node, ...props}: any) => <h1 className="text-xl font-bold mt-4 mb-2 text-foreground" {...props} />,
+          h2: ({node, ...props}: any) => <h2 className="text-lg font-bold mt-4 mb-2 text-foreground" {...props} />,
+          h3: ({node, ...props}: any) => <h3 className="text-md font-bold mt-3 mb-1 text-foreground" {...props} />,
           p: ({node, ...props}: any) => <p className="mb-2 last:mb-0" {...props} />,
           ul: ({node, ...props}: any) => <ul className="list-disc pl-5 space-y-1 mb-2 marker:text-blue-500" {...props} />,
           ol: ({node, ...props}: any) => <ol className="list-decimal pl-5 space-y-1 mb-2" {...props} />,
-          li: ({node, ...props}: any) => <li className="text-blue-100/90" {...props} />,
-          strong: ({node, ...props}: any) => <strong className="font-semibold text-white/90" {...props} />,
+          li: ({node, ...props}: any) => <li className="text-foreground/90" {...props} />,
+          strong: ({node, ...props}: any) => <strong className="font-semibold text-foreground" {...props} />,
           code: ({node, inline, className, children, ...props}: any) => {
             const match = /language-(\w+)/.exec(className || '')
             return !inline ? (
-              <div className="rounded-lg overflow-hidden border border-white/10 my-3 bg-black/60 shadow-lg">
-                <div className="bg-white/5 px-3 py-1 text-[10px] text-white/40 border-b border-white/10 uppercase tracking-widest">
+              <div className="rounded-lg overflow-hidden border border-border/50 my-3 bg-secondary shadow-sm">
+                <div className="bg-muted px-3 py-1 text-[10px] text-muted-foreground border-b border-border/50 uppercase tracking-widest">
                   {match?.[1] || 'code'}
                 </div>
-                <pre className="p-3 overflow-x-auto text-[13px] font-mono text-blue-200">
+                <pre className="p-3 overflow-x-auto text-[13px] font-mono text-foreground/80">
                   <code className={className} {...props}>
                     {children}
                   </code>
                 </pre>
               </div>
             ) : (
-              <code className="bg-blue-500/10 text-blue-300 rounded px-1.5 py-0.5 font-mono text-[13px] border border-blue-500/20" {...props}>
+              <code className="bg-blue-500/10 text-blue-600 dark:text-blue-300 rounded px-1.5 py-0.5 font-mono text-[13px] border border-blue-500/20" {...props}>
                 {children}
               </code>
             )
@@ -142,7 +142,7 @@ export default function ChatPage() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-9rem)] max-h-[820px]">
-      <div className="flex-1 flex flex-col rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
+      <div className="flex-1 flex flex-col rounded-2xl border border-border/60 overflow-hidden bg-card">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border/60">
           <div className="flex items-center gap-3">

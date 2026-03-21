@@ -106,12 +106,12 @@ async function fetchLivePrice(symbol: string): Promise<number> {
 // ── Portfolio Analysis Panel ──────────────────────────────────────────────────
 function PortfolioAnalysisPanel({ data }: { data: PortfolioAnalysisResult }) {
   return (
-    <div className="rounded-2xl border border-purple-500/30 p-6 space-y-5" style={{ background: "rgba(147,51,234,0.06)" }}>
+    <div className="rounded-2xl border border-purple-200 dark:border-purple-500/30 p-6 space-y-5 bg-purple-50 dark:bg-purple-500/10">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-2">
-          <Brain className="h-5 w-5 text-purple-400" />
-          <h3 className="font-semibold text-purple-300">Deep AI Portfolio Analysis</h3>
-          <span className="text-xs text-muted-foreground border border-border px-2 py-0.5 rounded-full">
+          <Brain className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+          <h3 className="font-semibold text-purple-800 dark:text-purple-300">Deep AI Portfolio Analysis</h3>
+          <span className="text-xs text-muted-foreground border border-border px-2 py-0.5 rounded-full bg-white dark:bg-transparent">
             Hybrid AI (Gemini / Local)
           </span>
         </div>
@@ -121,37 +121,37 @@ function PortfolioAnalysisPanel({ data }: { data: PortfolioAnalysisResult }) {
       </div>
 
       {/* Analysis */}
-      <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
+      <div className="rounded-xl bg-white dark:bg-secondary/30 border border-purple-100 dark:border-border/40 p-4 shadow-sm dark:shadow-none">
         <p className="text-xs font-semibold text-muted-foreground mb-1 flex items-center gap-1.5">
-          <CheckCircle2 className="h-3 w-3 text-blue-400" /> Deep Analysis
+          <CheckCircle2 className="h-3 w-3 text-blue-600 dark:text-blue-400" /> Deep Analysis
         </p>
         <p className="text-sm text-foreground leading-relaxed">{data.analysis}</p>
       </div>
 
       <div className="grid sm:grid-cols-2 gap-4">
         {/* Key Insights */}
-        <div className="rounded-xl bg-blue-500/5 border border-blue-500/20 p-4">
-          <p className="text-xs font-semibold text-blue-400 mb-2 flex items-center gap-1.5">
+        <div className="rounded-xl bg-blue-50 dark:bg-blue-500/5 border border-blue-200 dark:border-blue-500/20 p-4 shadow-sm dark:shadow-none">
+          <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-2 flex items-center gap-1.5">
             <Target className="h-3 w-3" /> Key Insights
           </p>
           <ul className="space-y-1.5">
             {data.key_insights?.map((insight, i) => (
               <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
-                <span className="text-blue-400 mt-0.5">•</span> {insight}
+                <span className="text-blue-600 dark:text-blue-400 mt-0.5">•</span> {insight}
               </li>
             ))}
           </ul>
         </div>
 
         {/* Suggestions */}
-        <div className="rounded-xl bg-green-500/5 border border-green-500/20 p-4">
-          <p className="text-xs font-semibold text-green-400 mb-2 flex items-center gap-1.5">
+        <div className="rounded-xl bg-green-50 dark:bg-green-500/5 border border-green-200 dark:border-green-500/20 p-4 shadow-sm dark:shadow-none">
+          <p className="text-xs font-semibold text-green-700 dark:text-green-400 mb-2 flex items-center gap-1.5">
             <ChevronRight className="h-3 w-3" /> Suggestions
           </p>
           <ul className="space-y-1.5">
             {data.suggestions?.map((rec, i) => (
               <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
-                <span className="text-green-400 font-bold">{i + 1}.</span> {rec}
+                <span className="text-green-600 dark:text-green-400 font-bold">{i + 1}.</span> {rec}
               </li>
             ))}
           </ul>
@@ -178,9 +178,9 @@ function InvestmentPlanPanel({ plan }: { plan: InvestmentPlanResult }) {
   const pieData = plan.allocation?.map((a) => ({ name: a.coin, value: a.percentage, percentage: a.percentage })) || []
 
   return (
-    <div className="rounded-xl border border-blue-500/20 bg-blue-600/5 p-5 space-y-5">
+    <div className="rounded-xl border border-blue-200 dark:border-blue-500/20 bg-blue-50 dark:bg-blue-600/5 p-5 space-y-5">
       <div className="flex items-center justify-between">
-        <p className="text-sm font-semibold text-blue-300">Investment Plan</p>
+        <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">Investment Plan</p>
         <span className="text-xs text-muted-foreground">Confidence: {plan.confidence}</span>
       </div>
 
@@ -204,10 +204,10 @@ function InvestmentPlanPanel({ plan }: { plan: InvestmentPlanResult }) {
       {/* Strategy Cards */}
       <div className="grid sm:grid-cols-2 gap-3">
         {[
-          { label: "Strategy", value: plan.strategy, color: "border-blue-500/20 bg-blue-500/5" },
-          { label: "Entry Plan", value: plan.entry_plan, color: "border-green-500/20 bg-green-500/5" },
-          { label: "Exit Plan", value: plan.exit_plan, color: "border-yellow-500/20 bg-yellow-500/5" },
-          { label: "Risk Management", value: plan.risk_management, color: "border-red-500/20 bg-red-500/5" },
+          { label: "Strategy", value: plan.strategy, color: "border-blue-200 dark:border-blue-500/20 bg-blue-50 dark:bg-blue-500/5" },
+          { label: "Entry Plan", value: plan.entry_plan, color: "border-green-200 dark:border-green-500/20 bg-green-50 dark:bg-green-500/5" },
+          { label: "Exit Plan", value: plan.exit_plan, color: "border-yellow-200 dark:border-yellow-500/20 bg-yellow-50 dark:bg-yellow-500/5" },
+          { label: "Risk Management", value: plan.risk_management, color: "border-red-200 dark:border-red-500/20 bg-red-50 dark:bg-red-500/5" },
         ].map(({ label, value, color }) => (
           <div key={label} className={`rounded-xl border p-3 ${color}`}>
             <p className="text-xs font-semibold text-muted-foreground mb-1">{label}</p>
@@ -216,7 +216,7 @@ function InvestmentPlanPanel({ plan }: { plan: InvestmentPlanResult }) {
         ))}
       </div>
 
-      <div className="rounded-xl border border-border/40 bg-secondary/20 p-3">
+      <div className="rounded-xl border border-blue-100 dark:border-border/40 bg-white dark:bg-secondary/20 p-3 shadow-sm dark:shadow-none">
         <p className="text-xs font-semibold text-muted-foreground mb-1">Timeline</p>
         <p className="text-xs text-foreground/80">{plan.timeline}</p>
       </div>
@@ -376,7 +376,7 @@ export default function PortfolioPage() {
           { label: "Total P&L", value: `${totalPnL >= 0 ? "+" : ""}${formatUSD(totalPnL)}`, color: totalPnL >= 0 ? "text-green-400" : "text-red-400" },
           { label: "Return", value: `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%`, color: pnlPct >= 0 ? "text-green-400" : "text-red-400" },
         ].map((s) => (
-          <div key={s.label} className="rounded-2xl border border-border/60 p-5" style={{ background: "hsl(222, 47%, 13%)" }}>
+          <div key={s.label} className="rounded-2xl border border-border/60 p-5 bg-card">
             <p className="text-xs text-muted-foreground font-medium mb-2">{s.label}</p>
             <p className={`text-xl font-bold ${s.color}`}>{s.value}</p>
           </div>
@@ -387,7 +387,7 @@ export default function PortfolioPage() {
       {assets.length > 0 && (
         <div className="grid md:grid-cols-2 gap-4">
           <PortfolioDonutChart assets={assets} />
-          <div className="rounded-2xl border border-border/60 p-5 flex flex-col justify-center" style={{ background: "hsl(222, 47%, 13%)" }}>
+          <div className="rounded-2xl border border-border/60 p-5 flex flex-col justify-center bg-card">
             <h3 className="font-semibold text-sm mb-1">Export Portfolio</h3>
             <p className="text-xs text-muted-foreground mb-5">Download your portfolio data as a report.</p>
             <div className="flex flex-col gap-3">
@@ -429,7 +429,7 @@ export default function PortfolioPage() {
       )}
 
       {/* Holdings Table */}
-      <div className="rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
+      <div className="rounded-2xl border border-border/60 overflow-hidden bg-card">
         <div className="flex items-center justify-between p-5 border-b border-border/60">
           <h2 className="font-semibold flex items-center gap-2">
             <PieIcon className="h-4 w-4 text-blue-400" /> Holdings
@@ -440,7 +440,7 @@ export default function PortfolioPage() {
               <RefreshCw className={`h-3.5 w-3.5 ${refreshingPrices ? "animate-spin" : ""}`} />
               Refresh
             </button>
-            <button onClick={handleAnalyze} disabled={analyzing || assets.length === 0} className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 transition-colors disabled:opacity-50">
+            <button onClick={handleAnalyze} disabled={analyzing || assets.length === 0} className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium border border-transparent dark:border-purple-500/30 bg-purple-600 text-white hover:bg-purple-700 dark:bg-purple-600/20 dark:text-purple-300 dark:hover:bg-purple-600/30 transition-colors disabled:opacity-50">
               {analyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Brain className="h-3.5 w-3.5" />}
               AI Analysis
             </button>
@@ -550,7 +550,7 @@ export default function PortfolioPage() {
 
       {/* Predictions Panel */}
       {Object.keys(predictions).length > 0 && (
-        <div className="rounded-2xl border border-border/60 p-6" style={{ background: "hsl(222, 47%, 13%)" }}>
+        <div className="rounded-2xl border border-border/60 p-6 bg-card">
           <h3 className="font-semibold mb-4 flex items-center gap-2">
             <Zap className="h-4 w-4 text-blue-400" /> TFT-PELT Predictions
           </h3>
@@ -636,7 +636,7 @@ export default function PortfolioPage() {
       )}
 
       {/* Investment Planner */}
-      <div className="rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
+      <div className="rounded-2xl border border-border/60 overflow-hidden bg-card">
         <div className="flex items-center justify-between p-5 border-b border-border/60">
           <h3 className="font-semibold flex items-center gap-2">
             <Target className="h-4 w-4 text-blue-400" /> AI Investment Planner
@@ -693,7 +693,7 @@ export default function PortfolioPage() {
       {/* Add / Edit Dialog */}
       {showDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="rounded-2xl border border-border/60 p-6 w-full max-w-sm mx-4" style={{ background: "hsl(222, 47%, 13%)" }}>
+          <div className="rounded-2xl border border-border/60 p-6 w-full max-w-sm mx-4 bg-card">
             <h3 className="font-semibold mb-5">{editAsset ? "Edit Asset" : "Add Asset"}</h3>
             <div className="space-y-4">
               <div className="space-y-1.5">

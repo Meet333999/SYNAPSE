@@ -57,7 +57,7 @@ function OTPStep({
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden" style={{ background: "hsl(222, 47%, 8%)" }}>
+    <div className="min-h-screen flex items-center justify-center relative overflow-hidden bg-card">
       {/* Background glows */}
       <div className="absolute inset-0 pointer-events-none">
         <div className="absolute top-20 right-20 w-72 h-72 bg-blue-600/10 rounded-full blur-3xl" />
@@ -226,7 +226,7 @@ export default function RegisterPage() {
 
   // ── Registration Form ─────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden py-8" style={{ background: "hsl(222, 47%, 8%)" }}>
+    <div className="min-h-screen flex items-center justify-center relative overflow-hidden py-8 bg-card">
       <div className="absolute inset-0">
         <div className="absolute top-20 right-20 w-72 h-72 bg-purple-600/10 rounded-full blur-3xl floating" />
         <div className="absolute bottom-20 left-20 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl" />
@@ -270,7 +270,7 @@ export default function RegisterPage() {
               <div className="w-full border-t border-border" />
             </div>
             <div className="relative flex justify-center text-xs text-muted-foreground">
-              <span className="px-2" style={{ background: "rgba(30,40,60,0.85)" }}>or create with email</span>
+              <span className="px-2">or create with email</span>
             </div>
           </div>
 

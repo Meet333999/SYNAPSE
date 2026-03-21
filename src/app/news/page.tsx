@@ -76,7 +76,7 @@ export default function NewsPage() {
       </div>
 
       {/* Featured */}
-      <div className="rounded-2xl border border-blue-500/30 overflow-hidden relative" style={{background: "linear-gradient(135deg, hsl(222, 47%, 13%), hsl(222, 47%, 16%))"}}>
+      <div className="rounded-2xl border border-blue-500/30 overflow-hidden relative bg-blue-500/5 dark:bg-blue-900/10">
         <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-600 to-purple-600" />
         <div className="p-6 md:p-8">
           <div className="flex items-center gap-2 mb-4">
@@ -99,7 +99,7 @@ export default function NewsPage() {
       <div className="space-y-3">
         <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Latest News</h3>
         {rest.map((item) => (
-          <div key={item.id} className="rounded-2xl border border-border/60 p-5 hover:border-border transition-colors group" style={{background: "hsl(222, 47%, 13%)"}}>
+          <div key={item.id} className="rounded-2xl border border-border/60 p-5 hover:border-border transition-colors group bg-card">
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1 space-y-2">
                 <div className="flex items-center gap-2 flex-wrap">

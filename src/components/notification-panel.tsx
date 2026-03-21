@@ -109,8 +109,7 @@ export function NotificationBell({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div
-            className="absolute right-0 top-full mt-2 z-50 w-[340px] rounded-2xl border border-border/60 shadow-2xl overflow-hidden"
-            style={{ background: "hsl(222, 47%, 11%)" }}
+            className="absolute right-0 top-full mt-2 z-50 w-[340px] rounded-2xl border border-border/60 shadow-2xl overflow-hidden bg-card"
           >
             {/* Panel Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-border/60">

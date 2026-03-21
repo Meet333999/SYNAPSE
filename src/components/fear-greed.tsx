@@ -43,7 +43,7 @@ export function FearGreedIndex({ className }: FearGreedProps) {
 
   if (loading) {
     return (
-      <div className={`rounded-2xl border border-border/60 p-5 ${className}`} style={{ background: "hsl(222, 47%, 13%)" }}>
+      <div className={`rounded-2xl border border-border/60 p-5 ${className} bg-card`}>
         <div className="animate-pulse space-y-3">
           <div className="h-4 bg-secondary rounded w-32" />
           <div className="h-24 bg-secondary rounded-xl" />
@@ -53,7 +53,7 @@ export function FearGreedIndex({ className }: FearGreedProps) {
   }
 
   return (
-    <div className={`rounded-2xl border border-border/60 p-5 ${className}`} style={{ background: "hsl(222, 47%, 13%)" }}>
+    <div className={`rounded-2xl border border-border/60 p-5 ${className} bg-card`}>
       <p className="text-sm text-muted-foreground font-medium mb-3">Fear & Greed Index</p>
 
       <div className="flex items-center gap-5">
@@ -70,10 +70,10 @@ export function FearGreedIndex({ className }: FearGreedProps) {
           </svg>
           {/* Needle */}
           <div
-            className="absolute bottom-0 left-1/2 origin-bottom h-12 w-0.5 bg-white rounded-full shadow-lg transition-transform duration-1000"
+            className="absolute bottom-0 left-1/2 origin-bottom h-12 w-0.5 bg-foreground rounded-full shadow-lg transition-transform duration-1000"
             style={{ transform: `translateX(-50%) rotate(${rotation}deg)` }}
           />
-          <div className="absolute bottom-0 left-1/2 -translate-x-1/2 h-2 w-2 rounded-full bg-white shadow-md" />
+          <div className="absolute bottom-0 left-1/2 -translate-x-1/2 h-2 w-2 rounded-full bg-foreground shadow-md" />
         </div>
 
         {/* Value + Label */}

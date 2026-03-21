@@ -246,7 +246,7 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
       </button>
 
       {/* Hero Section */}
-      <div className="rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
+      <div className="rounded-2xl border border-border/60 overflow-hidden bg-card">
         <div className="p-6 md:p-8">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-4">
@@ -288,7 +288,7 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
               <button
                 onClick={analyzeWithAI}
                 disabled={analyzing || price === 0}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-purple-600/20 border border-purple-500/30 text-purple-300 hover:bg-purple-600/30 transition-colors disabled:opacity-50"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-transparent dark:border-purple-500/30 bg-purple-600 text-white hover:bg-purple-700 dark:bg-purple-600/20 dark:text-purple-300 dark:hover:bg-purple-600/30 transition-colors disabled:opacity-50"
               >
                 {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Brain className="h-4 w-4" />}
                 AI Analyze
@@ -334,7 +334,7 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
       </div>
 
       {/* Chart */}
-      <div className="rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
+      <div className="rounded-2xl border border-border/60 overflow-hidden bg-card">
         <div className="flex items-center justify-between px-5 py-4 border-b border-border/60">
           <h3 className="font-semibold text-sm">Price Chart</h3>
           <div className="flex gap-1">
@@ -383,7 +383,7 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
 
       <div className="grid md:grid-cols-2 gap-6">
         {/* About */}
-        <div className="rounded-2xl border border-border/60 p-6" style={{ background: "hsl(222, 47%, 13%)" }}>
+        <div className="rounded-2xl border border-border/60 p-6 bg-card">
           <h3 className="font-semibold mb-4 flex items-center gap-2">
             <Globe className="h-4 w-4 text-blue-400" /> About {meta.name}
           </h3>
@@ -413,7 +413,7 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
         </div>
 
         {/* Key Metrics */}
-        <div className="rounded-2xl border border-border/60 p-6" style={{ background: "hsl(222, 47%, 13%)" }}>
+        <div className="rounded-2xl border border-border/60 p-6 bg-card">
           <h3 className="font-semibold mb-4 flex items-center gap-2">
             <BarChart2 className="h-4 w-4 text-blue-400" /> Key Metrics
           </h3>
@@ -437,11 +437,11 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
 
       {/* AI Insight */}
       {aiInsight && (
-        <div className="rounded-2xl border border-purple-500/30 p-6" style={{ background: "rgba(147,51,234,0.08)" }}>
+        <div className="rounded-2xl border border-purple-200 dark:border-purple-500/30 p-6 bg-purple-50 dark:bg-purple-500/10">
           <div className="flex items-center gap-2 mb-4">
-            <Brain className="h-5 w-5 text-purple-400" />
-            <h3 className="font-semibold text-purple-300">AI Analysis — {meta.name}</h3>
-            <span className="text-xs text-muted-foreground border border-border px-2 py-0.5 rounded-full ml-auto">Ollama · llama3.1:8b</span>
+            <Brain className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+            <h3 className="font-semibold text-purple-800 dark:text-purple-300">AI Analysis — {meta.name}</h3>
+            <span className="text-xs text-muted-foreground border border-border px-2 py-0.5 rounded-full ml-auto bg-white dark:bg-transparent">Ollama · llama3.1:8b</span>
           </div>
           {typeof aiInsight === "string" ? (
             <p className="text-sm text-red-400">{aiInsight}</p>
@@ -450,36 +450,36 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
               {/* Trend / Momentum / Risk badges */}
               <div className="flex flex-wrap gap-2">
                 <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
-                  aiInsight.trend?.toLowerCase().includes("bull") ? "bg-green-500/15 border-green-500/30 text-green-400" :
-                  aiInsight.trend?.toLowerCase().includes("bear") ? "bg-red-500/15 border-red-500/30 text-red-400" :
-                  "bg-yellow-500/15 border-yellow-500/30 text-yellow-400"
+                  aiInsight.trend?.toLowerCase().includes("bull") ? "bg-green-100 dark:bg-green-500/15 border-green-300 dark:border-green-500/30 text-green-700 dark:text-green-400" :
+                  aiInsight.trend?.toLowerCase().includes("bear") ? "bg-red-100 dark:bg-red-500/15 border-red-300 dark:border-red-500/30 text-red-700 dark:text-red-400" :
+                  "bg-yellow-100 dark:bg-yellow-500/15 border-yellow-300 dark:border-yellow-500/30 text-yellow-700 dark:text-yellow-400"
                 }`}>
                   📈 {aiInsight.trend}
                 </span>
-                <span className="px-3 py-1 rounded-full text-xs font-bold border bg-blue-500/15 border-blue-500/30 text-blue-400">
+                <span className="px-3 py-1 rounded-full text-xs font-bold border bg-blue-100 dark:bg-blue-500/15 border-blue-300 dark:border-blue-500/30 text-blue-700 dark:text-blue-400">
                   ⚡ {aiInsight.momentum}
                 </span>
                 <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
-                  aiInsight.risk?.toLowerCase().includes("low") ? "bg-green-500/15 border-green-500/30 text-green-400" :
-                  aiInsight.risk?.toLowerCase().includes("high") ? "bg-red-500/15 border-red-500/30 text-red-400" :
-                  "bg-yellow-500/15 border-yellow-500/30 text-yellow-400"
+                  aiInsight.risk?.toLowerCase().includes("low") ? "bg-green-100 dark:bg-green-500/15 border-green-300 dark:border-green-500/30 text-green-700 dark:text-green-400" :
+                  aiInsight.risk?.toLowerCase().includes("high") ? "bg-red-100 dark:bg-red-500/15 border-red-300 dark:border-red-500/30 text-red-700 dark:text-red-400" :
+                  "bg-yellow-100 dark:bg-yellow-500/15 border-yellow-300 dark:border-yellow-500/30 text-yellow-700 dark:text-yellow-400"
                 }`}>
                   🛡 Risk: {aiInsight.risk}
                 </span>
-                <span className="px-3 py-1 rounded-full text-xs font-bold border bg-purple-500/15 border-purple-500/30 text-purple-400 ml-auto">
+                <span className="px-3 py-1 rounded-full text-xs font-bold border bg-purple-100 dark:bg-purple-500/15 border-purple-300 dark:border-purple-500/30 text-purple-700 dark:text-purple-400 ml-auto">
                   Confidence: {aiInsight.confidence}
                 </span>
               </div>
 
               {/* Outlook sections */}
               <div className="grid sm:grid-cols-2 gap-4">
-                <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
+                <div className="rounded-xl bg-white dark:bg-secondary/30 border border-purple-100 dark:border-border/40 p-4 shadow-sm dark:shadow-none">
                   <p className="text-xs font-semibold text-muted-foreground mb-2">📅 Short-Term Outlook (1-2 weeks)</p>
-                  <p className="text-sm text-foreground/80 leading-relaxed">{aiInsight.short_term_outlook}</p>
+                  <p className="text-sm text-foreground/90 leading-relaxed">{aiInsight.short_term_outlook}</p>
                 </div>
-                <div className="rounded-xl bg-secondary/30 border border-border/40 p-4">
+                <div className="rounded-xl bg-white dark:bg-secondary/30 border border-purple-100 dark:border-border/40 p-4 shadow-sm dark:shadow-none">
                   <p className="text-xs font-semibold text-muted-foreground mb-2">🔭 Long-Term Outlook (1-3 months)</p>
-                  <p className="text-sm text-foreground/80 leading-relaxed">{aiInsight.long_term_outlook}</p>
+                  <p className="text-sm text-foreground/90 leading-relaxed">{aiInsight.long_term_outlook}</p>
                 </div>
               </div>
             </div>
@@ -488,7 +488,7 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
       )}
 
       {/* Quick Trade Links */}
-      <div className="rounded-2xl border border-border/60 p-5 flex flex-wrap items-center justify-between gap-4" style={{ background: "hsl(222, 47%, 13%)" }}>
+      <div className="rounded-2xl border border-border/60 p-5 flex flex-wrap items-center justify-between gap-4 bg-card">
         <div>
           <p className="font-semibold text-sm">Trade {meta.name}</p>
           <p className="text-xs text-muted-foreground mt-0.5">Available on major exchanges</p>

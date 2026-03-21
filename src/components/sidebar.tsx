@@ -41,8 +41,8 @@ export function Sidebar({ open, onClose }: SidebarProps) {
 
   const sidebarContent = (
     <div
-      className="flex h-screen flex-col border-r border-border/60"
-      style={{ background: "hsl(222, 47%, 10%)", width: "260px" }}
+      className="flex h-screen flex-col border-r border-border/60 bg-card"
+      style={{ width: "260px" }}
     >
       {/* Logo */}
       <div className="flex h-16 items-center justify-between px-6 border-b border-border/60">
@@ -83,11 +83,11 @@ export function Sidebar({ open, onClose }: SidebarProps) {
               className={cn(
                 "sidebar-link flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all group",
                 active
-                  ? "active bg-blue-600/15 text-blue-400 border border-blue-500/20"
-                  : "text-muted-foreground hover:text-foreground hover:bg-white/5"
+                  ? "active bg-blue-600 text-white shadow-md shadow-blue-500/20"
+                  : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
               )}
             >
-              <item.icon className={cn("h-4 w-4 shrink-0", active ? "text-blue-400" : "text-muted-foreground group-hover:text-foreground")} />
+              <item.icon className={cn("h-4 w-4 shrink-0", active ? "text-white" : "text-muted-foreground group-hover:text-foreground")} />
               <span className="flex-1">{item.name}</span>
               {item.badge && (
                 <span className={cn(
@@ -98,7 +98,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                   {item.badge}
                 </span>
               )}
-              {active && <ChevronRight className="h-3 w-3 text-blue-400 shrink-0" />}
+              {active && <ChevronRight className="h-3 w-3 text-white shrink-0" />}
             </Link>
           )
         })}
@@ -106,7 +106,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
 
       {/* User Profile */}
       <div className="p-3 border-t border-border/60">
-        <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/5 transition-colors group">
+        <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-secondary/50 transition-colors group">
           {user?.photoURL ? (
             <img src={user.photoURL} alt="avatar" className="h-8 w-8 rounded-full object-cover ring-2 ring-blue-500/30" />
           ) : (

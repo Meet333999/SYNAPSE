@@ -40,7 +40,7 @@ export function PortfolioDonutChart({ assets }: DonutChartProps) {
   })).sort((a, b) => b.value - a.value)
 
   return (
-    <div className="rounded-2xl border border-border/60 p-5" style={{ background: "hsl(222, 47%, 13%)" }}>
+    <div className="rounded-2xl border border-border/60 p-5 bg-card">
       <h3 className="font-semibold text-sm mb-4">Portfolio Allocation</h3>
       <div className="flex items-center gap-6">
         <div className="w-[180px] h-[180px] relative">

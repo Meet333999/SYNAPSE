@@ -271,12 +271,12 @@ export default function MarketsPage() {
       </div>
 
       {loading ? (
-        <div className="rounded-2xl border border-border/60 p-16 text-center" style={{ background: "hsl(222, 47%, 13%)" }}>
+        <div className="rounded-2xl border border-border/60 p-16 text-center bg-card">
           <Loader2 className="h-8 w-8 text-blue-400 animate-spin mx-auto mb-3" />
           <p className="text-sm text-muted-foreground">Loading all Binance USDT pairs...</p>
         </div>
       ) : (
-        <div className="rounded-2xl border border-border/60 overflow-hidden" style={{ background: "hsl(222, 47%, 13%)" }}>
+        <div className="rounded-2xl border border-border/60 overflow-hidden bg-card">
           <table className="w-full">
             <thead>
               <tr className="border-b border-border/60 text-xs text-muted-foreground">
