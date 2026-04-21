@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,15 +10,23 @@ import pandas as pd
 import torch
 from pytorch_forecasting import TimeSeriesDataSet
 from pytorch_forecasting.data import GroupNormalizer
+from pytorch_forecasting.metrics import QuantileLoss
+from pytorch_forecasting import TemporalFusionTransformer
 
 DEFAULT_CHECKPOINT = "/models/tft_final_full_state.ckpt"
 MAX_ENCODER_LENGTH = 48
 MAX_PREDICTION_LENGTH = 24
 
+SYMBOLS = ["ADAUSDT", "BNBUSDT", "BTCUSDT", "ETHUSDT", "LTCUSDT", "SOLUSDT", "XRPUSDT"]
+REGIMES = ["bear", "bull", "neutral"]
+DEFAULT_QUANTILES = QuantileLoss().quantiles  # order matches QuantileLoss()
+
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class QuantileForecast:
-    median: list[float]
+    prediction: list[float]
     low: list[float]
     high: list[float]
 
@@ -29,31 +38,55 @@ def _to_float_list(array: np.ndarray) -> list[float]:
 def _extract_quantiles(raw: torch.Tensor | tuple | list) -> QuantileForecast:
     values = raw[0] if isinstance(raw, (tuple, list)) else raw
     if not isinstance(values, torch.Tensor):
-        raise RuntimeError("Unexpected prediction output type from model.")
+        raise RuntimeError(f"Unexpected prediction output type from model: {type(values)}")
 
+    # Expected shapes:
+    # - [batch, prediction_length, n_quantiles]
+    # - sometimes [prediction_length, n_quantiles]
     arr = values.detach().cpu().numpy()
+
     if arr.ndim == 2:
-        median = arr[0]
-        return QuantileForecast(median=_to_float_list(median), low=_to_float_list(median), high=_to_float_list(median))
+        # [prediction_length, n_quantiles]
+        quantile_matrix = arr
+    elif arr.ndim == 3:
+        # [batch, prediction_length, n_quantiles]
+        quantile_matrix = arr[0]
+    else:
+        raise RuntimeError(f"Unsupported prediction shape: {arr.shape}")
 
-    if arr.ndim == 3:
-        sample = arr[0]
-        q_count = sample.shape[-1]
-        if q_count < 3:
-            base = sample[:, min(0, q_count - 1)]
-            return QuantileForecast(median=_to_float_list(base), low=_to_float_list(base), high=_to_float_list(base))
-        low = sample[:, 0]
-        median = sample[:, 1]
-        high = sample[:, 2]
-        return QuantileForecast(median=_to_float_list(median), low=_to_float_list(low), high=_to_float_list(high))
+    quantile_matrix = np.asarray(quantile_matrix)
+    n_quantiles = quantile_matrix.shape[-1]
+    if n_quantiles < 3:
+        base = quantile_matrix[:, 0]
+        base_list = _to_float_list(base)
+        return QuantileForecast(prediction=base_list, low=base_list, high=base_list)
 
-    raise RuntimeError(f"Unsupported prediction shape: {arr.shape}")
+    # Default QuantileLoss quantiles order is: [0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98]
+    q_to_index = {q: i for i, q in enumerate(DEFAULT_QUANTILES)}
+    median_idx = q_to_index.get(0.5, None)
+    low_idx = q_to_index.get(0.1, None)
+    high_idx = q_to_index.get(0.9, None)
+    if median_idx is None or low_idx is None or high_idx is None or max(median_idx, low_idx, high_idx) >= n_quantiles:
+        # Fallback: median-ish is middle quantile, low/high are edges.
+        median_idx = n_quantiles // 2
+        low_idx = 0
+        high_idx = n_quantiles - 1
+
+    prediction = quantile_matrix[:, median_idx]
+    low = quantile_matrix[:, low_idx]
+    high = quantile_matrix[:, high_idx]
+    return QuantileForecast(
+        prediction=_to_float_list(prediction),
+        low=_to_float_list(low),
+        high=_to_float_list(high),
+    )
 
 
 class TftInferenceService:
     def __init__(self) -> None:
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.model = None
+        self.model: TemporalFusionTransformer | None = None
+        self.dataset_template: TimeSeriesDataSet | None = None
         self._load_model_once()
 
     def _load_model_once(self) -> None:
@@ -62,42 +95,35 @@ class TftInferenceService:
         checkpoint_path = self._resolve_checkpoint_path()
         if not checkpoint_path.exists():
             raise FileNotFoundError(f"TFT checkpoint not found at: {checkpoint_path}")
-            
-        # Create dummy dataset to initialize TFT architecture
-        dummy_data = []
-        for i in range(72):
-            dummy_data.append({
-                "time_idx": i, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, 
-                "volume": 1.0, "market_volume": 1.0, "market_regime": "neutral"
-            })
-        df = self._to_dataframe("BTCUSDT", dummy_data)
-        dataset = self._make_dataset(df)
-        
-        from pytorch_forecasting import TemporalFusionTransformer
+
+        # Build a deterministic dataset template that includes all category values
+        # (all symbols + all regimes). This ensures the checkpoint's embeddings can load.
+        self.dataset_template = self._build_template_dataset()
+
         initialized_model = TemporalFusionTransformer.from_dataset(
-            dataset,
+            self.dataset_template,
+            learning_rate=0.001,
             hidden_size=128,
-            hidden_continuous_size=32,
             attention_head_size=4,
             dropout=0.1,
-            learning_rate=0.03
+            hidden_continuous_size=32,
+            output_size=7,
+            loss=QuantileLoss(),
         )
-        
+
         state_dict_payload = torch.load(str(checkpoint_path), map_location=self.device)
-        
         if isinstance(state_dict_payload, dict) and "model_state_dict" in state_dict_payload:
-            initialized_model.load_state_dict(state_dict_payload["model_state_dict"])
-            self.model = initialized_model
+            state_dict = state_dict_payload["model_state_dict"]
         elif isinstance(state_dict_payload, dict) and "state_dict" in state_dict_payload:
-            initialized_model.load_state_dict(state_dict_payload["state_dict"])
-            self.model = initialized_model
+            state_dict = state_dict_payload["state_dict"]
         else:
-            self.model = state_dict_payload
-            
-        if hasattr(self.model, "to"):
-            self.model.to(self.device)
-        if hasattr(self.model, "eval"):
-            self.model.eval()
+            # If the checkpoint is already a raw state_dict.
+            state_dict = state_dict_payload
+
+        initialized_model.load_state_dict(state_dict, strict=True)
+        initialized_model.to(self.device)
+        initialized_model.eval()
+        self.model = initialized_model
 
     @staticmethod
     def _resolve_checkpoint_path() -> Path:
@@ -122,32 +148,59 @@ class TftInferenceService:
     def _to_dataframe(symbol: str, data: list[dict]) -> pd.DataFrame:
         df = pd.DataFrame(data).copy()
         df["symbol"] = symbol
-        dtype_map = {
-            "time_idx": "int64",
-            "open": "float64",
-            "high": "float64",
-            "low": "float64",
-            "close": "float64",
-            "volume": "float64",
-            "market_volume": "float64",
-            "market_regime": "str",
-            "symbol": "str",
-        }
-        for col, dtype in dtype_map.items():
-            df[col] = df[col].astype(dtype)
+        # Ensure correct dtypes for encoders.
+        df["time_idx"] = df["time_idx"].astype("int64")
+        for col in ["open", "high", "low", "close", "volume", "market_volume"]:
+            df[col] = df[col].astype("float64")
+        df["market_regime"] = df["market_regime"].astype("str")
+        df["symbol"] = df["symbol"].astype("str")
         return df
 
-    @staticmethod
-    def _make_dataset(df: pd.DataFrame) -> TimeSeriesDataSet:
-        from pytorch_forecasting.data import NaNLabelEncoder
-        # Must mirror training config exactly.
+    def _build_template_dataset(self) -> TimeSeriesDataSet:
+        """
+        Create a TFT dataset template that matches the checkpoint's category space.
+
+        We do this with synthetic data, but keep:
+        - column names / types
+        - time index range
+        - group_ids + categorical columns
+        so encoder dimensions match the checkpoint.
+        """
+        steps = MAX_ENCODER_LENGTH + MAX_PREDICTION_LENGTH  # 72
+        rows: list[dict] = []
+        for sym_i, symbol in enumerate(SYMBOLS):
+            for t in range(steps):
+                regime = REGIMES[t % len(REGIMES)]
+                rows.append(
+                    {
+                        "time_idx": t,
+                        "open": 1.0 + sym_i * 0.01,
+                        "high": 1.0 + sym_i * 0.01,
+                        "low": 1.0 + sym_i * 0.01,
+                        "close": 1.0 + sym_i * 0.01,
+                        "volume": 1000.0 + sym_i,
+                        "market_volume": 1_000_000.0 + sym_i,
+                        "market_regime": regime,
+                        "symbol": symbol,
+                    }
+                )
+
+        dummy_df = pd.DataFrame(rows)
+        dummy_df["symbol"] = dummy_df["symbol"].astype("str")
+        dummy_df["market_regime"] = dummy_df["market_regime"].astype("str")
+        dummy_df["time_idx"] = dummy_df["time_idx"].astype("int64")
+        for col in ["open", "high", "low", "close", "volume", "market_volume"]:
+            dummy_df[col] = dummy_df[col].astype("float64")
+
         return TimeSeriesDataSet(
-            df,
+            dummy_df,
             time_idx="time_idx",
             target="close",
             group_ids=["symbol"],
             max_encoder_length=MAX_ENCODER_LENGTH,
             max_prediction_length=MAX_PREDICTION_LENGTH,
+            min_encoder_length=MAX_ENCODER_LENGTH,
+            min_prediction_length=MAX_PREDICTION_LENGTH,
             static_categoricals=["symbol"],
             time_varying_known_reals=["time_idx"],
             time_varying_known_categoricals=["market_regime"],
@@ -159,14 +212,11 @@ class TftInferenceService:
                 "market_volume",
                 "close",
             ],
-            categorical_encoders={
-                "symbol": NaNLabelEncoder(add_nan=False).fit(['ADAUSDT', 'BNBUSDT', 'BTCUSDT', 'ETHUSDT', 'LTCUSDT', 'SOLUSDT', 'XRPUSDT']),
-                "market_regime": NaNLabelEncoder(add_nan=False).fit(['bear', 'bull', 'neutral']),
-            },
             target_normalizer=GroupNormalizer(groups=["symbol"], transformation="log"),
             add_relative_time_idx=True,
             add_target_scales=True,
             add_encoder_length=True,
+            allow_missing_timesteps=False,
             predict_mode=True,
         )
 
@@ -195,7 +245,9 @@ class TftInferenceService:
 
     def predict(self, symbol: str, data: list[dict]) -> dict:
         if len(data) < MAX_ENCODER_LENGTH:
-            raise ValueError("Input data must contain at least 48 rows.")
+            raise ValueError(f"Input data must contain at least {MAX_ENCODER_LENGTH} rows.")
+        if self.model is None or self.dataset_template is None:
+            raise RuntimeError("TFT model is not initialized.")
 
         last_row = data[-1]
         future_data = []
@@ -205,20 +257,26 @@ class TftInferenceService:
             future_data.append(padded)
             
         df = self._to_dataframe(symbol=symbol, data=data + future_data)
-        dataset = self._make_dataset(df)
+        # Reuse encoders/scalers from the template to keep embedding sizes consistent.
+        dataset = TimeSeriesDataSet.from_dataset(
+            self.dataset_template,
+            df,
+            predict=True,
+            stop_randomization=True,
+        )
         dataloader = dataset.to_dataloader(train=False, batch_size=1, num_workers=0)
 
         with torch.no_grad():
             raw = self.model.predict(dataloader, mode="quantiles")
         quantiles = _extract_quantiles(raw)
 
-        last_actual = float(df["close"].iloc[-1])
-        last_pred = quantiles.median[-1] if quantiles.median else last_actual
+        last_actual = float(data[-1]["close"])
+        last_pred = quantiles.prediction[-1] if quantiles.prediction else last_actual
         trend = self._trend_from_forecast(last_actual=last_actual, last_predicted=last_pred)
-        confidence = self._confidence(quantiles.low, quantiles.high, quantiles.median)
+        confidence = self._confidence(quantiles.low, quantiles.high, quantiles.prediction)
 
         return {
-            "prediction": quantiles.median,
+            "prediction": quantiles.prediction,
             "trend": trend,
             "confidence": confidence,
             "quantiles": {"low": quantiles.low, "high": quantiles.high},

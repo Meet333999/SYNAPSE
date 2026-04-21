@@ -70,6 +70,8 @@ ENV/
 *.log
 *.log.*
 events.*
+lightning_logs/
+**/lightning_logs/
 
 # temporary files
 tmp/

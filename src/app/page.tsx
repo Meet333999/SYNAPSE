@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import {
   ArrowUpRight, ArrowDownRight, RefreshCw, BarChart2, Activity,
   DollarSign, TrendingUp, Wifi, Star, Loader2, Brain, X, Plus
@@ -60,29 +60,21 @@ const ALL_WATCHLIST_COINS: Record<string, { name: string; icon: string }> = {
 
 const TIME_FILTERS = ["1D", "7D", "1M", "3M", "1Y"]
 
-function generateMockHistory(base: number, points = 50, filter = "1D") {
-  const data = []
-  let val = base * 0.9
-  const now = new Date()
-  
-  let step = 1000 * 60 * 30 // 1D: 30 mins
-  if (filter === "7D") step = 1000 * 60 * 60 * 3 // 7D: 3 hours
-  if (filter === "1M") step = 1000 * 60 * 60 * 12 // 1M: 12 hours
-  if (filter === "3M") step = 1000 * 60 * 60 * 24 * 2 // 3M: 2 days
-  if (filter === "1Y") step = 1000 * 60 * 60 * 24 * 7 // 1Y: 1 week
+type ChartPoint = { time: string; price: number; ts: number }
 
-  const startTime = now.getTime() - (points * step)
+function chartConfig(filter: string): { interval: string; limit: number } {
+  if (filter === "7D") return { interval: "4h", limit: 42 }
+  if (filter === "1M") return { interval: "1d", limit: 30 }
+  if (filter === "3M") return { interval: "1d", limit: 90 }
+  if (filter === "1Y") return { interval: "1w", limit: 52 }
+  return { interval: "30m", limit: 48 } // 1D
+}
 
-  for (let i = 0; i < points; i++) {
-    val = val + (Math.random() - 0.48) * val * 0.02
-    const d = new Date(startTime + (i * step))
-    let timeStr = `${d.getHours()}:${d.getMinutes().toString().padStart(2, '0')}`
-    if (filter === "1M" || filter === "3M" || filter === "1Y") {
-      timeStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-    }
-    data.push({ time: timeStr, price: Math.max(val, base * 0.5) })
-  }
-  return data
+function formatChartLabel(ts: number, filter: string): string {
+  const d = new Date(ts)
+  if (filter === "1D") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  if (filter === "7D") return d.toLocaleDateString([], { weekday: "short", day: "numeric" })
+  return d.toLocaleDateString([], { month: "short", day: "numeric" })
 }
 
 function StatCard({ title, value, sub, icon: Icon, trend }: any) {
@@ -117,7 +109,8 @@ export default function DashboardPage() {
   const [coins, setCoins] = useState<Record<string, CoinData>>({})
   const [selected, setSelected] = useState("BTCUSDT")
   const [timeFilter, setTimeFilter] = useState("1D")
-  const [chartData, setChartData] = useState<any[]>([])
+  const [chartData, setChartData] = useState<ChartPoint[]>([])
+  const [chartLoading, setChartLoading] = useState(false)
   const [connected, setConnected] = useState(false)
   const wsRef = useRef<WebSocket | null>(null)
   const historyRef = useRef<Record<string, number[]>>({})
@@ -142,7 +135,7 @@ export default function DashboardPage() {
       init[sym] = { symbol: sym, name: info.name, icon: info.icon, price: base[sym] || 100, change: 0, high: (base[sym] || 100) * 1.02, low: (base[sym] || 100) * 0.98, volume: "–", history: [] }
     })
     setCoins(init)
-    setChartData(generateMockHistory(68000))
+    setChartData([])
   }, [])
 
   useEffect(() => {
@@ -237,8 +230,42 @@ export default function DashboardPage() {
   const selectedCoin = coins[selected]
 
   useEffect(() => {
-    if (selectedCoin?.price) setChartData(generateMockHistory(selectedCoin.price, 50, timeFilter))
-  }, [selected, timeFilter]) // eslint-disable-line
+    let cancelled = false
+    async function loadHistory() {
+      if (!selected) return
+      setChartLoading(true)
+      try {
+        const { interval, limit } = chartConfig(timeFilter)
+        const url = `https://api.binance.com/api/v3/klines?symbol=${selected}&interval=${interval}&limit=${limit}`
+        const res = await fetch(url, { cache: "no-store" })
+        if (!res.ok) throw new Error(`Failed to fetch chart data: ${res.status}`)
+        const rows = await res.json() as [number, string, string, string, string, string, number, string, number, string, string, string][]
+        const points: ChartPoint[] = rows.map((r) => ({
+          ts: Number(r[0]),
+          time: formatChartLabel(Number(r[0]), timeFilter),
+          price: parseFloat(r[4]),
+        }))
+        if (!cancelled) setChartData(points)
+      } catch {
+        if (!cancelled) setChartData([])
+      } finally {
+        if (!cancelled) setChartLoading(false)
+      }
+    }
+    loadHistory()
+    return () => {
+      cancelled = true
+    }
+  }, [selected, timeFilter])
+
+  const periodHigh = useMemo(
+    () => (chartData.length > 0 ? Math.max(...chartData.map((p) => p.price)) : selectedCoin?.high ?? 0),
+    [chartData, selectedCoin?.high]
+  )
+  const periodLow = useMemo(
+    () => (chartData.length > 0 ? Math.min(...chartData.map((p) => p.price)) : selectedCoin?.low ?? 0),
+    [chartData, selectedCoin?.low]
+  )
 
   const availableToAdd = Object.keys(ALL_WATCHLIST_COINS).filter(s => !watchlist.includes(s))
 
@@ -477,6 +504,11 @@ export default function DashboardPage() {
           </div>
         </div>
         <div className="p-5 h-[350px]">
+          {chartLoading ? (
+            <div className="h-full flex items-center justify-center">
+              <Loader2 className="h-6 w-6 text-muted-foreground animate-spin" />
+            </div>
+          ) : (
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
               <defs>
@@ -517,6 +549,7 @@ export default function DashboardPage() {
               />
             </AreaChart>
           </ResponsiveContainer>
+          )}
         </div>
         {selectedCoin && (
           <div className="px-5 py-4 border-t border-border/60 bg-muted/20 grid grid-cols-3 gap-4">
@@ -529,13 +562,13 @@ export default function DashboardPage() {
             <div>
               <p className="text-xs text-muted-foreground mb-1">Period High</p>
               <p className="text-sm font-bold text-green-400">
-                ${selectedCoin.high?.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                ${periodHigh.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground mb-1">Period Low</p>
               <p className="text-sm font-bold text-red-400">
-                ${selectedCoin.low?.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                ${periodLow.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </p>
             </div>
           </div>

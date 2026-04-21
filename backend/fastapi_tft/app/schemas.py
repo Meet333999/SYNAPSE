@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 
-MarketRegime = Literal["bull", "bear", "sideways"]
+MarketRegime = Literal["bull", "bear", "neutral"]
 
 
 class TftDataPoint(BaseModel):

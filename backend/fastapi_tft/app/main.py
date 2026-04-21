@@ -1,12 +1,22 @@
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException
+
+repo_root = Path(__file__).resolve().parents[3]
+if str(repo_root) not in sys.path:
+    sys.path.insert(0, str(repo_root))
 
 from .predictor import TftInferenceService
 from .schemas import PredictRequest, PredictResponse
+from backend.services.news_service import router as news_router
 
 app = FastAPI(title="SYNAPSE TFT Inference Service", version="1.0.0")
 predictor = TftInferenceService()
+
+app.include_router(news_router)
 
 
 @app.get("/health")

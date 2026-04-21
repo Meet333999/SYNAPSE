@@ -98,14 +98,21 @@ const COIN_META: Record<string, {
 
 const TIME_FILTERS = ["1D", "7D", "1M", "3M", "1Y"]
 
-function generateMockChart(base: number, points = 80) {
-  const data = []
-  let val = base * 0.92
-  for (let i = 0; i < points; i++) {
-    val = val + (Math.random() - 0.48) * val * 0.015
-    data.push({ time: i, price: Math.max(val, base * 0.5) })
-  }
-  return data
+type ChartPoint = { time: string; price: number; ts: number }
+
+function chartConfig(filter: string): { interval: string; limit: number } {
+  if (filter === "7D") return { interval: "4h", limit: 42 }
+  if (filter === "1M") return { interval: "1d", limit: 30 }
+  if (filter === "3M") return { interval: "1d", limit: 90 }
+  if (filter === "1Y") return { interval: "1w", limit: 52 }
+  return { interval: "30m", limit: 48 } // 1D
+}
+
+function formatChartLabel(ts: number, filter: string): string {
+  const d = new Date(ts)
+  if (filter === "1D") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  if (filter === "7D") return d.toLocaleDateString([], { weekday: "short", day: "numeric" })
+  return d.toLocaleDateString([], { month: "short", day: "numeric" })
 }
 
 function formatPrice(n: number) {
@@ -148,7 +155,8 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
   const [volume, setVolume] = useState(0)
   const [openPrice, setOpenPrice] = useState(0)
   const [timeFilter, setTimeFilter] = useState("1D")
-  const [chartData, setChartData] = useState<any[]>([])
+  const [chartData, setChartData] = useState<ChartPoint[]>([])
+  const [chartLoading, setChartLoading] = useState(false)
   const [isWatched, setIsWatched] = useState(false)
   const [aiInsight, setAiInsight] = useState<CoinAnalysisResult | string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
@@ -172,10 +180,34 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
     return () => ws.close()
   }, [binanceSymbol])
 
-  // Mock chart
+  // Real historical chart from Binance klines
   useEffect(() => {
-    if (price > 0) setChartData(generateMockChart(price))
-  }, [timeFilter, price > 0]) // eslint-disable-line
+    let cancelled = false
+    async function loadHistory() {
+      setChartLoading(true)
+      try {
+        const { interval, limit } = chartConfig(timeFilter)
+        const url = `https://api.binance.com/api/v3/klines?symbol=${binanceSymbol}&interval=${interval}&limit=${limit}`
+        const res = await fetch(url, { cache: "no-store" })
+        if (!res.ok) throw new Error(`Failed to fetch chart data: ${res.status}`)
+        const rows = await res.json() as [number, string, string, string, string, string, number, string, number, string, string, string][]
+        const points: ChartPoint[] = rows.map((r) => ({
+          ts: Number(r[0]),
+          time: formatChartLabel(Number(r[0]), timeFilter),
+          price: parseFloat(r[4]),
+        }))
+        if (!cancelled) setChartData(points)
+      } catch {
+        if (!cancelled) setChartData([])
+      } finally {
+        if (!cancelled) setChartLoading(false)
+      }
+    }
+    loadHistory()
+    return () => {
+      cancelled = true
+    }
+  }, [binanceSymbol, timeFilter])
 
   // Check watchlist
   useEffect(() => {
@@ -352,7 +384,11 @@ export default function CoinProfilePage({ params }: { params: Promise<{ symbol: 
           </div>
         </div>
         <div className="p-5 h-[300px]">
-          {chartData.length > 0 ? (
+          {chartLoading ? (
+            <div className="flex items-center justify-center h-full">
+              <Loader2 className="h-6 w-6 text-muted-foreground animate-spin" />
+            </div>
+          ) : chartData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
                 <defs>
