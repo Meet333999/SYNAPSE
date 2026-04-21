@@ -1,126 +1,172 @@
 # 🧠 SYNAPSE — Advanced Crypto Intelligence Platform
 
-SYNAPSE is a premium, full-stack Fintech SaaS dashboard meticulously engineered with **Next.js 15+**, **FastAPI**, **Firebase**, and **Hybrid AI Architecture**. It provides institutional-grade market insights, predictive analytics using Temporal Fusion Transformers (TFT), and an advanced AI reasoning layer for retail investors.
+**SYNAPSE** is a premium, full-stack Fintech SaaS dashboard meticulously engineered to provide institutional-grade market insights to retail investors. By merging deep learning for time-series forecasting (Temporal Fusion Transformers) with advanced Large Language Model reasoning (Google Gemini / Ollama), SYNAPSE delivers a holistic, intelligent trading assistant experience.
 
 ![SYNAPSE Banner](https://img.shields.io/badge/SYNAPSE-Crypto%20Intelligence-0ea5e9?style=for-the-badge&logo=codeforces&logoColor=white)
-![Tech Stack](https://img.shields.io/badge/Next.js%2015-FastAPI-black?style=for-the-badge&logo=nextdotjs&logoColor=white)
-![AI Models](https://img.shields.io/badge/Gemini%201.5%20Pro-TFT%20Model-4285F4?style=for-the-badge&logo=google-gemini&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js%2016-App%20Router-black?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-TFT%20Model-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-f5820d?style=for-the-badge&logo=firebase&logoColor=white)
 
 ---
 
-## ✨ Features
+## ✨ Core Features
 
-### 🤖 Hybrid AI Intelligence
-*   **Dual-Model Forecasting**: Combines deep learning (TFT) for price prediction with LLM reasoning (Gemini) for market sentiment.
-*   **Intelligent Chatbot**: A sophisticated Senior Market Analyst persona that maintains conversation history and provides data-backed insights.
-*   **Ollama Fallback**: Robust architecture that switches to local LLMs (Llama 3.1) if cloud quotas are reached.
+### 🤖 1. Hybrid AI Intelligence
+SYNAPSE employs a sophisticated Dual-Model Forecasting Architecture:
+*   **Temporal Fusion Transformers (TFT):** A PyTorch-based neural network model evaluates historical price data to generate robust 24-hour predictive intervals (quantiles).
+*   **LLM Reasoning Layer (Gemini / Ollama):** Analyzes the TFT numerical output alongside real-time market sentiment to produce actionable insights and confidence scores.
+*   **AI Chat Assistant:** A built-in "Senior Market Analyst" chatbot capable of interpreting portfolio health and answering granular market questions, falling back to local Llama 3.1 if API quotas are exceeded.
 
-### 📊 Real-time Market Analytics
-*   **Live Stream**: WebSocket-integrated Binance price tracking for 12+ major coin pairs.
-*   **Price Forecasting**: 24-hour hourly price projections with confidence intervals and trend analysis.
-*   **Advanced News Engine**: Multi-source news aggregator (CryptoCompare, CoinGecko, NewsAPI) with smart caching and category filtering.
+### 📊 2. Real-Time Market Analytics
+*   **Live Binance Integration:** Streams real-time WebSocket data for over a dozen major trading pairs (BTC, ETH, SOL, AVAX, etc.).
+*   **Interactive Sparklines & Charts:** Provides fluid, interactive D3-powered (Recharts) data visualization for asset tracking.
+*   **Advanced Target Projections:** Formats AI-predicted target projections seamlessly into the UI.
 
-### 💼 Portfolio Management
-*   **Smart Tracking**: Real-time P&L calculation and asset distribution visualization.
-*   **Risk Analysis**: AI-generated portfolio health reports, diversification scores, and strategic optimization suggestions.
-*   **Secure Infrastructure**: Per-user data isolation via Firebase Firestore and secure 2FA authentication.
+### 💼 3. Comprehensive Portfolio Management
+*   **Dynamic Tracking:** Live calculation of your portfolio's Profit & Loss (P&L), complete with visual asset distribution logic.
+*   **Automated Risk Analysis:** Employs AI to assess concentration risk, structural inefficiencies, and diversification strategies tailored to your exact holdings.
+*   **Cloud Synchronization:** Persists your portfolio composition and profile securely to Firebase Firestore in real-time.
 
----
+### 📰 4. Multi-Source Financial News Aggregator
+*   **Tri-API Failover:** Fetches, aggregates, and categorizes breaking crypto news from `CryptoCompare`, `CoinGecko`, and `NewsAPI`.
+*   **Intelligent Caching:** Implements TTL-based backend caching to dramatically reduce API rate limits and improve dashboard load times.
+*   **Algorithmic Tagging:** Automatically categorizes articles into sectors (Bitcoin, Ethereum, DeFi, NFTs, Regulation).
 
-## 🛠️ Technical Architecture
-
-### Frontend (Next.js)
-*   **Framework**: Next.js 15+ (App Router) with React Server Components.
-*   **Styling**: TailwindCSS 4 with custom glassmorphism components.
-*   **State & Auth**: Firebase Authentication & Real-time Context API.
-*   **Charts**: D3-powered Recharts for high-performance data visualization.
-
-### Backend (FastAPI & ML)
-*   **Engine**: FastAPI high-concurrency Python backend.
-*   **ML Model**: Temporal Fusion Transformer (TFT) implemented in PyTorch for time-series forecasting.
-*   **Services**: Robust News Service with multi-source fallback and TTL-based caching.
+### 🔐 5. Institutional-Grade Security
+*   **Dual-Factor Authentication (2FA):** Mandatory OTP delivered via Nodemailer integration ensures accounts remain secure.
+*   **Role-Based Firestore Rules:** Secures database operations preventing cross-user data spillage.
 
 ---
 
-## 🚀 Getting Started
+## 🛠️ Technology Stack
+
+**Frontend Environment:**
+- **Framework:** Next.js 16 (App Router paradigm)
+- **UI Components:** React 19, Radix UI Primitives, Framer Motion
+- **Styling:** TailwindCSS 4 (Dark / Light Mode native)
+- **Data Visualization:** Recharts
+- **State Mgmt:** Zustand + Context API
+
+**Backend & Inference Engine:**
+- **Server:** FastAPI (High concurrency Python ASGI)
+- **Machine Learning:** PyTorch, PyTorch Forecasting (TFT)
+- **Data Manipulation:** Pandas & NumPy
+
+**Cloud Infrastructure & APIs:**
+- **Database & Auth:** Firebase App / Auth / Firestore
+- **LLMs:** Google Generative AI (Gemini Flash/Pro), Local Ollama (Llama 3.1)
+- **Market Data:** Binance Public REST / WebSocket WS
+
+---
+
+## 🚀 Installation & Setup Guide
 
 ### 1. Prerequisites
-*   Node.js v20+
-*   Python 3.10+ (for backend)
-*   Git
+Ensure you have the following installed on your machine:
+*   **Node.js 20+**
+*   **Python 3.10+** (For the forecasting backend)
+*   **Git**
 
-### 2. Environment Configuration
-Create a `.env.local` in the root directory:
+### 2. Clone the Repository
+```bash
+git clone https://github.com/Meet333999/SYNAPSE.git
+cd SYNAPSE
+```
+
+### 3. Environment Variables (`.env.local`)
+Create a `.env.local` file in your root Next.js directory. Fill in your respective keys:
 
 ```env
-# Gemini API Keys (Fallback Rotation)
-GEMINI_API_KEY_1=your_primary_key
-GEMINI_API_KEY_2=your_fallback_key
+# AI Model Keys (Includes Fallback Rotation)
+GEMINI_API_KEY_1=your_primary_gemini_key
+GEMINI_API_KEY_2=your_fallback_gemini_key
 
-# Firebase Config
-NEXT_PUBLIC_FIREBASE_API_KEY=...
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=...
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=...
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=...
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=...
-NEXT_PUBLIC_FIREBASE_APP_ID=...
+# Firebase SDK Setup
+NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_api_key
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_firebase_auth_domain
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_firebase_project_id
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_bucket
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
 
-# Backend Integration
+# 2FA Email Configuration (Nodemailer)
+EMAIL_USER=your_smtp_email
+EMAIL_PASS=your_smtp_app_password
+
+# Machine Learning Backend
 TFT_API_URL=http://127.0.0.1:8000
 
-# Local AI (Optional)
+# Local LLM Fallback (Ollama)
 OLLAMA_URL=http://localhost:11434
 OLLAMA_MODEL=llama3.1:8b
 ```
 
-### 3. Installation
-
-**Setup Frontend:**
+### 4. Running the Frontend (Next.js Node)
 ```bash
+# Install dependencies
 npm install
+
+# Start the development server
 npm run dev
 ```
+*Frontend will be running on `http://localhost:3000`*
 
-**Setup Backend:**
+### 5. Running the AI Inference Backend (FastAPI Python)
+The platform features an asynchronous Python backend that manages machine learning predictions and robust news aggregation.
+
 ```bash
 cd backend/fastapi_tft
+
+# Create a virtual environment
 python -m venv venv
-source venv/bin/activate # Windows: venv\Scripts\activate
+
+# Activate virtual environment
+# Windows:
+venv\Scripts\activate
+# Mac/Linux:
+source venv/bin/activate
+
+# Install dependencies
 pip install -r requirements.txt
+
+# Boot the FastAPI uvicorn server
 uvicorn app.main:app --reload --port 8000
 ```
+*Backend will be running on `http://127.0.0.1:8000`. You can test health via `/health`.*
 
 ---
 
-## 📁 Project Structure
+## 📁 System Architecture
 
 ```text
+SYNAPSE/
 ├── src/
-│   ├── app/           # App Router (Pages & Server Actions)
-│   ├── components/    # UI Components (Sidebar, Charts, Guards)
-│   ├── context/       # Auth & Theme Context
-│   └── services/      # AI Cache & External API Wrappers
+│   ├── app/                # Next.js Server Pages & API Actions (actions.ts)
+│   ├── components/         # Modular React components (Charts, AppShell, Nav)
+│   ├── context/            # AuthContext and Providers
+│   └── services/           # Services (AI-cache structure, Ollama routing)
 ├── backend/
-│   ├── fastapi_tft/   # Inference Service (FastAPI)
-│   └── services/      # News & Data Processing Logic
-└── models/            # Trained Weights (TFT_Full_State.ckpt)
+│   ├── fastapi_tft/app/    # FastAPI prediction service & News routing
+│   │   ├── main.py
+│   │   ├── predictor.py    # PyTorch TFT inference logic
+│   │   └── schemas.py      # Pydantic data validation
+│   └── services/           # Shared Python domain services
+└── models/                 # Cached PyTorch Model Weights (.ckpt)
 ```
 
 ---
 
-## 🤝 Roadmap & Future
-- [x] Hybrid Gemini/TFT Forecast Pipeline
-- [x] Multi-source News Aggregator
-- [x] 2FA Implementation
-- [ ] Portfolio Backtesting Engine
-- [ ] On-chain Sentiment Analysis Integration
+## 🗺️ Engineering Roadmap
+- [X] Deploy TFT-based Time-Series Forecasting
+- [X] Multi-Key LLM Fallback Mechanism
+- [X] Local LLM (Ollama) Safety Net integration
+- [X] Responsive Modern UI with Dark Mode Native Integration
+- [ ] Implement Historical Portfolio Backtesting Engine
+- [ ] Connect On-chain Liquidity Data Visualizations
+- [ ] Native Mobile Application wrapper
 
 ---
 
-## 📄 License
-Distributed under the MIT License. Developed for advanced financial intelligence and portfolio management.
-
----
-
-**Built with ❤️ for the next generation of crypto traders.**
+## 📄 License & Usage
+This platform was built using the MIT License. It represents a state-of-the-art approach to merging traditional quantitative algorithms with large language models. **Built for the next generation of risk-managed crypto traders.**
