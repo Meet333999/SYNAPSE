@@ -1,210 +1,126 @@
-# 🧠 SYNAPSE — Crypto Intelligence Platform
+# 🧠 SYNAPSE — Advanced Crypto Intelligence Platform
 
-A full-stack, AI-powered fintech SaaS dashboard built with **Next.js 16**, **Firebase**, **Binance API**, and **Google Gemini AI**.
+SYNAPSE is a premium, full-stack Fintech SaaS dashboard meticulously engineered with **Next.js 15+**, **FastAPI**, **Firebase**, and **Hybrid AI Architecture**. It provides institutional-grade market insights, predictive analytics using Temporal Fusion Transformers (TFT), and an advanced AI reasoning layer for retail investors.
 
-![SYNAPSE](https://img.shields.io/badge/SYNAPSE-Crypto%20Intelligence-blue?style=for-the-badge&logo=bitcoin)
-![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)
-![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-orange?style=for-the-badge&logo=firebase)
-![Gemini AI](https://img.shields.io/badge/Gemini-AI%20Powered-4285F4?style=for-the-badge&logo=google)
+![SYNAPSE Banner](https://img.shields.io/badge/SYNAPSE-Crypto%20Intelligence-0ea5e9?style=for-the-badge&logo=codeforces&logoColor=white)
+![Tech Stack](https://img.shields.io/badge/Next.js%2015-FastAPI-black?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![AI Models](https://img.shields.io/badge/Gemini%201.5%20Pro-TFT%20Model-4285F4?style=for-the-badge&logo=google-gemini&logoColor=white)
+![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-f5820d?style=for-the-badge&logo=firebase&logoColor=white)
 
 ---
 
 ## ✨ Features
 
-| Section | Features |
-|---------|----------|
-| 🔐 **Auth** | Email/Password + Google OAuth, per-user data isolation |
-| 📊 **Dashboard** | Live Binance WebSocket prices, sparkline charts, interactive AreaChart |
-| 💼 **Portfolio** | CRUD assets stored in Firestore, real-time P&L, AI analysis, TFT-PELT predictions |
-| 📈 **Markets** | 12 live coin pairs, sortable columns, search |
-| 📰 **News** | Gemini AI sentiment tagging (Bullish/Bearish/Neutral) |
-| 🤖 **AI Chat** | Gemini 1.5 Flash chatbot with conversation history |
-| ⚙️ **Settings** | Theme toggle (dark/light), notification preferences |
+### 🤖 Hybrid AI Intelligence
+*   **Dual-Model Forecasting**: Combines deep learning (TFT) for price prediction with LLM reasoning (Gemini) for market sentiment.
+*   **Intelligent Chatbot**: A sophisticated Senior Market Analyst persona that maintains conversation history and provides data-backed insights.
+*   **Ollama Fallback**: Robust architecture that switches to local LLMs (Llama 3.1) if cloud quotas are reached.
+
+### 📊 Real-time Market Analytics
+*   **Live Stream**: WebSocket-integrated Binance price tracking for 12+ major coin pairs.
+*   **Price Forecasting**: 24-hour hourly price projections with confidence intervals and trend analysis.
+*   **Advanced News Engine**: Multi-source news aggregator (CryptoCompare, CoinGecko, NewsAPI) with smart caching and category filtering.
+
+### 💼 Portfolio Management
+*   **Smart Tracking**: Real-time P&L calculation and asset distribution visualization.
+*   **Risk Analysis**: AI-generated portfolio health reports, diversification scores, and strategic optimization suggestions.
+*   **Secure Infrastructure**: Per-user data isolation via Firebase Firestore and secure 2FA authentication.
 
 ---
 
-## 🛠️ Tech Stack
+## 🛠️ Technical Architecture
 
-- **Frontend**: Next.js 16 (App Router), TypeScript, TailwindCSS 4
-- **UI**: Custom ShadCN-style components, Recharts, Framer Motion
-- **Backend**: Firebase Auth + Firestore
-- **APIs**: Binance WebSocket & REST, Google Gemini API
-- **ML**: TFT-PELT model (mocked — replace with real endpoint)
+### Frontend (Next.js)
+*   **Framework**: Next.js 15+ (App Router) with React Server Components.
+*   **Styling**: TailwindCSS 4 with custom glassmorphism components.
+*   **State & Auth**: Firebase Authentication & Real-time Context API.
+*   **Charts**: D3-powered Recharts for high-performance data visualization.
 
----
-
-## 🚀 Getting Started on a New Machine
-
-### Prerequisites
-
-Make sure you have these installed:
-- [Node.js](https://nodejs.org/) v18 or higher (`node -v` to check)
-- [Git](https://git-scm.com/) (`git --version` to check)
+### Backend (FastAPI & ML)
+*   **Engine**: FastAPI high-concurrency Python backend.
+*   **ML Model**: Temporal Fusion Transformer (TFT) implemented in PyTorch for time-series forecasting.
+*   **Services**: Robust News Service with multi-source fallback and TTL-based caching.
 
 ---
 
-### Step 1 — Clone the Repository
+## 🚀 Getting Started
 
-```bash
-git clone https://github.com/Meet333999/SYNAPSE.git
-cd SYNAPSE
-```
+### 1. Prerequisites
+*   Node.js v20+
+*   Python 3.10+ (for backend)
+*   Git
 
----
-
-### Step 2 — Install Dependencies
-
-```bash
-npm install
-```
-
----
-
-### Step 3 — Set Up Environment Variables
-
-Create a `.env.local` file in the project root:
-
-```bash
-# Windows
-copy NUL .env.local
-
-# macOS / Linux
-touch .env.local
-```
-
-Open `.env.local` and paste the following with your real values:
+### 2. Environment Configuration
+Create a `.env.local` in the root directory:
 
 ```env
-# Google Gemini API
-GEMINI_API_KEY=AIzaSyCQekSzp_AIz2M56ppwD_uwHpdPRRsQMqc
+# Gemini API Keys (Fallback Rotation)
+GEMINI_API_KEY_1=your_primary_key
+GEMINI_API_KEY_2=your_fallback_key
 
-# Firebase Configuration
-NEXT_PUBLIC_FIREBASE_API_KEY=AIzaSyD1vP3Hy9fvmQq22xNWKrlT0wweeErSS_4
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=synapse-7b21d.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=synapse-7b21d
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=synapse-7b21d.firebasestorage.app
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=145755516087
-NEXT_PUBLIC_FIREBASE_APP_ID=1:145755516087:web:808b039f2b1f814ca0f132
+# Firebase Config
+NEXT_PUBLIC_FIREBASE_API_KEY=...
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=...
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=...
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=...
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=...
+NEXT_PUBLIC_FIREBASE_APP_ID=...
+
+# Backend Integration
+TFT_API_URL=http://127.0.0.1:8000
+
+# Local AI (Optional)
+OLLAMA_URL=http://localhost:11434
+OLLAMA_MODEL=llama3.1:8b
 ```
 
-> ⚠️ **Never commit `.env.local` to Git** — it's already in `.gitignore`.
+### 3. Installation
 
----
-
-### Step 4 — Configure Firebase (one-time setup)
-
-In the [Firebase Console](https://console.firebase.google.com/project/synapse-7b21d):
-
-1. **Authentication** → Sign-in methods → Enable **Email/Password** and **Google**
-2. **Firestore Database** → Create database → Start in **test mode**
-3. **Firestore → Rules** → Replace with secure rules:
-
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-    }
-  }
-}
-```
-
----
-
-### Step 5 — Run the Development Server
-
+**Setup Frontend:**
 ```bash
+npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-You'll be redirected to the **Login page** → Create an account → Start using SYNAPSE!
+**Setup Backend:**
+```bash
+cd backend/fastapi_tft
+python -m venv venv
+source venv/bin/activate # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
 
 ---
 
 ## 📁 Project Structure
 
-```
-src/
-├── app/
-│   ├── auth/          # Login & Register pages
-│   ├── portfolio/     # Portfolio page (Firestore-backed)
-│   ├── markets/       # Live markets table
-│   ├── news/          # News with AI sentiment
-│   ├── chat/          # Gemini AI chatbot
-│   ├── settings/      # User settings
-│   ├── actions.ts     # Server Actions (Gemini API)
-│   └── page.tsx       # Dashboard
-├── components/
-│   ├── sidebar.tsx    # Fixed sidebar nav
-│   ├── header.tsx     # Top header bar
-│   ├── app-shell.tsx  # Layout wrapper
-│   ├── auth-guard.tsx # Route protection
-│   └── sparkline.tsx  # Mini chart component
-├── context/
-│   └── AuthContext.tsx # Firebase Auth context
-└── lib/
-    └── firebase.ts     # Firebase initialization
+```text
+├── src/
+│   ├── app/           # App Router (Pages & Server Actions)
+│   ├── components/    # UI Components (Sidebar, Charts, Guards)
+│   ├── context/       # Auth & Theme Context
+│   └── services/      # AI Cache & External API Wrappers
+├── backend/
+│   ├── fastapi_tft/   # Inference Service (FastAPI)
+│   └── services/      # News & Data Processing Logic
+└── models/            # Trained Weights (TFT_Full_State.ckpt)
 ```
 
 ---
 
-## 🔧 Available Scripts
-
-| Command | Description |
-|---------|-------------|
-| `npm run dev` | Start development server |
-| `npm run build` | Build for production |
-| `npm run start` | Run production build |
-| `npm run lint` | Lint the codebase |
-
----
-
-## 🌐 Deployment
-
-### Deploy to Vercel (Recommended)
-
-1. Push your code to GitHub (already done ✅)
-2. Go to [vercel.com](https://vercel.com) → Import your repo
-3. Add all `.env.local` variables in **Project Settings → Environment Variables**
-4. Click **Deploy**
-
----
-
-## 🤝 Hybrid AI Architecture
-
-SYNAPSE now supports a hybrid decision pipeline:
-
-1. Real-time Binance market data (primary truth)
-2. Optional TFT FastAPI signal (`/predict`)
-3. Gemini reasoning layer for portfolio-aware recommendations
-
-This prevents over-reliance on either model inference or LLM-only opinions.
-
-## 🧩 FastAPI TFT Service
-
-Run the inference backend from:
-
-`backend/fastapi_tft`
-
-Set these env variables in the Next.js app when using the service:
-
-- `TFT_API_URL=http://127.0.0.1:8000`
-- `GEMINI_API_KEY=<analysis key>`
-- `GEMINI_CHAT_API_KEY=<chat key>`
-
-The frontend/server actions continue to work if TFT is unavailable; model output is treated as an optional weak signal.
-
-## 📝 Notes
-
-- **Binance API**: No API key required for public market data endpoints
-- **TFT-PELT Model**: Currently mocked. Replace `getPredictionAction` in `src/app/actions.ts` with your real ML endpoint
-- **News**: Currently using mock data. Integrate [CryptoPanic API](https://cryptopanic.com/developers/api/) or [NewsAPI](https://newsapi.org/) by updating `src/app/news/page.tsx`
+## 🤝 Roadmap & Future
+- [x] Hybrid Gemini/TFT Forecast Pipeline
+- [x] Multi-source News Aggregator
+- [x] 2FA Implementation
+- [ ] Portfolio Backtesting Engine
+- [ ] On-chain Sentiment Analysis Integration
 
 ---
 
 ## 📄 License
+Distributed under the MIT License. Developed for advanced financial intelligence and portfolio management.
 
-MIT License — built for educational and portfolio purposes.
+---
+
+**Built with ❤️ for the next generation of crypto traders.**
