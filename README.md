@@ -169,4 +169,4 @@ SYNAPSE/
 ---
 
 ## 📄 License & Usage
-This platform was built using the MIT License. It represents a state-of-the-art approach to merging traditional quantitative algorithms with large language models. **Built for the next generation of risk-managed crypto traders.**
+currently not for used by others, It represents a state-of-the-art approach to merging traditional quantitative algorithms with large language models. **Built for the next generation of risk-managed crypto traders.**
