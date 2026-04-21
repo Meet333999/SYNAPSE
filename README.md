@@ -59,7 +59,7 @@ SYNAPSE employs a sophisticated Dual-Model Forecasting Architecture:
 - **Market Data:** Binance Public REST / WebSocket WS
 
 ---
-
+<!--
 ## 🚀 Installation & Setup Guide
 
 ### 1. Prerequisites
@@ -136,7 +136,7 @@ uvicorn app.main:app --reload --port 8000
 *Backend will be running on `http://127.0.0.1:8000`. You can test health via `/health`.*
 
 ---
-
+-->
 ## 📁 System Architecture
 
 ```text
