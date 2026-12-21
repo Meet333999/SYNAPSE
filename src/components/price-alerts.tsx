@@ -1,10 +1,11 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect } from "react"
 import { Bell, Plus, Trash2, ArrowUpRight, ArrowDownRight, Loader2, Volume2 } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { db } from "@/lib/firebase"
 import { collection, addDoc, deleteDoc, doc, onSnapshot, serverTimestamp } from "firebase/firestore"
+import { useMarketData, SUPPORTED_COIN_LIST } from "@/context/MarketDataContext"
 
 interface PriceAlert {
   id: string
@@ -12,162 +13,242 @@ interface PriceAlert {
   targetPrice: number
   direction: "above" | "below"
   triggered: boolean
-  createdAt: any
+  createdAt: unknown
 }
-
-const COINS = ["BTC", "ETH", "SOL", "BNB", "ADA", "XRP", "DOGE", "DOT", "AVAX", "LINK", "LTC", "MATIC"]
 
 export function PriceAlerts() {
   const { user } = useAuth()
+  const { getTicker } = useMarketData()
   const [alerts, setAlerts] = useState<PriceAlert[]>([])
   const [showAdd, setShowAdd] = useState(false)
-  const [form, setForm] = useState({ symbol: "BTC", targetPrice: "", direction: "above" as "above" | "below" })
+  const [form, setForm] = useState({
+    symbol: "BTC",
+    targetPrice: "",
+    direction: "above" as "above" | "below",
+  })
   const [saving, setSaving] = useState(false)
-  const [prices, setPrices] = useState<Record<string, number>>({})
+  const [error, setError] = useState("")
   const [triggered, setTriggered] = useState<string[]>([])
 
-  // Listen to alerts from Firestore
   useEffect(() => {
     if (!user) return
-    const unsub = onSnapshot(collection(db, "users", user.uid, "alerts"), (snap) => {
-      setAlerts(snap.docs.map(d => ({ id: d.id, ...d.data() } as PriceAlert)))
-    })
+    const unsub = onSnapshot(
+      collection(db, "users", user.uid, "alerts"),
+      (snap) => {
+        setAlerts(snap.docs.map((d) => ({ id: d.id, ...d.data() } as PriceAlert)))
+      },
+      () => {
+        setError("Unable to load price alerts from Firestore.")
+      }
+    )
     return unsub
   }, [user])
 
-  // WebSocket for price monitoring
   useEffect(() => {
-    const streams = COINS.map(c => `${c.toLowerCase()}usdt@ticker`).join("/")
-    const ws = new WebSocket(`wss://stream.binance.com:9443/ws/${streams}`)
-    ws.onmessage = (ev) => {
-      const d = JSON.parse(ev.data)
-      const sym = d.s.replace("USDT", "")
-      const price = parseFloat(d.c)
-      setPrices(prev => ({ ...prev, [sym]: price }))
-    }
-    return () => ws.close()
-  }, [])
-
-  // Check alerts against prices
-  useEffect(() => {
-    alerts.forEach(alert => {
+    alerts.forEach((alert) => {
       if (alert.triggered || triggered.includes(alert.id)) return
-      const currentPrice = prices[alert.symbol]
+      const currentPrice = getTicker(alert.symbol)?.price
       if (!currentPrice) return
       const isTriggered =
         (alert.direction === "above" && currentPrice >= alert.targetPrice) ||
         (alert.direction === "below" && currentPrice <= alert.targetPrice)
       if (isTriggered) {
-        setTriggered(prev => [...prev, alert.id])
-        // Browser notification
+        setTriggered((prev) => [...prev, alert.id])
         if (typeof window !== "undefined" && "Notification" in window) {
-          Notification.requestPermission().then(perm => {
+          Notification.requestPermission().then((perm) => {
             if (perm === "granted") {
-              new Notification(`🔔 SYNAPSE Price Alert`, {
-                body: `${alert.symbol} is now ${alert.direction === "above" ? "above" : "below"} $${alert.targetPrice.toLocaleString()} — Currently $${currentPrice.toLocaleString()}`,
-                icon: "/favicon.ico"
+              new Notification("SYNAPSE Price Alert", {
+                body: `${alert.symbol} is now ${alert.direction} $${alert.targetPrice.toLocaleString()} (Current: $${currentPrice.toLocaleString()})`,
+                icon: "/favicon.ico",
               })
             }
           })
         }
       }
     })
-  }, [prices, alerts, triggered])
+  }, [alerts, getTicker, triggered])
 
   const handleSave = async () => {
     if (!user || !form.targetPrice) return
     setSaving(true)
-    await addDoc(collection(db, "users", user.uid, "alerts"), {
-      symbol: form.symbol,
-      targetPrice: parseFloat(form.targetPrice),
-      direction: form.direction,
-      triggered: false,
-      createdAt: serverTimestamp(),
-    })
-    setSaving(false)
-    setShowAdd(false)
-    setForm({ symbol: "BTC", targetPrice: "", direction: "above" })
+    setError("")
+    try {
+      await addDoc(collection(db, "users", user.uid, "alerts"), {
+        symbol: form.symbol,
+        targetPrice: parseFloat(form.targetPrice),
+        direction: form.direction,
+        triggered: false,
+        createdAt: serverTimestamp(),
+      })
+      setShowAdd(false)
+      setForm({ symbol: "BTC", targetPrice: "", direction: "above" })
+    } catch {
+      setError("Failed to save alert to Firestore.")
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleDelete = async (id: string) => {
     if (!user) return
-    await deleteDoc(doc(db, "users", user.uid, "alerts", id))
+    try {
+      await deleteDoc(doc(db, "users", user.uid, "alerts", id))
+    } catch {
+      setError("Failed to delete alert.")
+    }
   }
 
   return (
-    <div className="rounded-2xl border border-border/60 overflow-hidden bg-card">
-      <div className="flex items-center justify-between p-5 border-b border-border/60">
-        <h3 className="font-semibold text-sm flex items-center gap-2">
-          <Bell className="h-4 w-4 text-blue-400" /> Price Alerts
-          <span className="text-xs text-muted-foreground font-normal">({alerts.length})</span>
-        </h3>
-        <button onClick={() => setShowAdd(!showAdd)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors">
-          <Plus className="h-3 w-3" /> New Alert
+    <div className="surface-card overflow-hidden">
+      <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+        <div>
+          <h3 className="font-semibold text-sm flex items-center gap-2">
+            <Bell className="h-4 w-4 text-muted-foreground" />
+            Price Alerts
+            <span className="text-xs font-mono text-muted-foreground font-normal">
+              ({alerts.length})
+            </span>
+          </h3>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            Real-time threshold triggers via live stream
+          </p>
+        </div>
+        <button
+          onClick={() => setShowAdd((s) => !s)}
+          className="btn-ink flex items-center gap-1.5 px-3.5 py-1.5 text-xs"
+        >
+          <Plus className="h-3.5 w-3.5" /> New Alert
         </button>
       </div>
 
-      {/* Add Form */}
+      {error && (
+        <div className="px-5 py-2 text-xs text-rose-500 bg-rose-500/10 border-b border-rose-500/20">
+          {error}
+        </div>
+      )}
+
       {showAdd && (
-        <div className="p-4 border-b border-border/60 bg-blue-600/5">
-          <div className="grid grid-cols-3 gap-3">
+        <div className="p-4 border-b border-border bg-secondary/40 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
-              <label className="text-[10px] text-muted-foreground font-medium">Coin</label>
-              <select value={form.symbol} onChange={e => setForm(p => ({ ...p, symbol: e.target.value }))} className="mt-1 w-full px-2.5 py-2 rounded-lg bg-secondary/50 border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50">
-                {COINS.map(c => <option key={c}>{c}</option>)}
+              <label className="text-[11px] text-muted-foreground font-medium">Asset</label>
+              <select
+                value={form.symbol}
+                onChange={(e) => setForm((p) => ({ ...p, symbol: e.target.value }))}
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-card border border-border text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                {SUPPORTED_COIN_LIST.slice(0, 12).map((c) => (
+                  <option key={c.ticker} value={c.ticker}>
+                    {c.ticker} — {c.name}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="text-[10px] text-muted-foreground font-medium">Target Price ($)</label>
-              <input type="number" step="any" value={form.targetPrice} onChange={e => setForm(p => ({ ...p, targetPrice: e.target.value }))} placeholder="70000" className="mt-1 w-full px-2.5 py-2 rounded-lg bg-secondary/50 border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50" />
+              <label className="text-[11px] text-muted-foreground font-medium">
+                Target Price ($)
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={form.targetPrice}
+                onChange={(e) => setForm((p) => ({ ...p, targetPrice: e.target.value }))}
+                placeholder="95000"
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-card border border-border text-xs font-mono focus:outline-none focus:ring-2 focus:ring-ring"
+              />
             </div>
             <div>
-              <label className="text-[10px] text-muted-foreground font-medium">Direction</label>
-              <select value={form.direction} onChange={e => setForm(p => ({ ...p, direction: e.target.value as "above" | "below" }))} className="mt-1 w-full px-2.5 py-2 rounded-lg bg-secondary/50 border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/50">
-                <option value="above">Goes Above ↑</option>
-                <option value="below">Goes Below ↓</option>
+              <label className="text-[11px] text-muted-foreground font-medium">Condition</label>
+              <select
+                value={form.direction}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, direction: e.target.value as "above" | "below" }))
+                }
+                className="mt-1 w-full px-3 py-2 rounded-xl bg-card border border-border text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                <option value="above">Crosses Above ↑</option>
+                <option value="below">Crosses Below ↓</option>
               </select>
             </div>
           </div>
-          <div className="flex gap-2 mt-3">
-            <button onClick={() => setShowAdd(false)} className="px-3 py-1.5 rounded-lg text-xs border border-border hover:bg-secondary/80 transition-colors">Cancel</button>
-            <button onClick={handleSave} disabled={saving || !form.targetPrice} className="px-4 py-1.5 rounded-lg text-xs bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-1.5">
-              {saving && <Loader2 className="h-3 w-3 animate-spin" />} Set Alert
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={() => setShowAdd(false)}
+              className="px-3.5 py-1.5 rounded-full text-xs border border-border hover:bg-secondary transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={saving || !form.targetPrice}
+              className="btn-ink px-4 py-1.5 text-xs disabled:opacity-50 flex items-center gap-1.5"
+            >
+              {saving && <Loader2 className="h-3 w-3 animate-spin" />}
+              Save Alert
             </button>
           </div>
         </div>
       )}
 
-      {/* Alerts List */}
-      <div className="max-h-[300px] overflow-y-auto">
+      <div className="max-h-[220px] overflow-y-auto">
         {alerts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 gap-2 text-center">
-            <Volume2 className="h-6 w-6 text-muted-foreground" />
-            <p className="text-xs text-muted-foreground">No price alerts set. Add one to get notified!</p>
+          <div className="flex flex-col items-center justify-center py-8 gap-2 text-center px-4">
+            <Volume2 className="h-5 w-5 text-muted-foreground/60" />
+            <p className="text-xs text-muted-foreground">
+              No active price alerts. Add a target threshold above.
+            </p>
           </div>
         ) : (
-          <div className="divide-y divide-border/30">
-            {alerts.map(alert => {
-              const currentPrice = prices[alert.symbol]
+          <div className="divide-y divide-border/70">
+            {alerts.map((alert) => {
+              const currentPrice = getTicker(alert.symbol)?.price
               const isTriggeredNow = triggered.includes(alert.id)
               return (
-                <div key={alert.id} className={`flex items-center justify-between px-5 py-3 transition-colors ${isTriggeredNow ? "bg-green-500/5" : "hover:bg-white/2"}`}>
+                <div
+                  key={alert.id}
+                  className="flex items-center justify-between px-5 py-3 hover:bg-secondary/40 transition-colors"
+                >
                   <div className="flex items-center gap-3">
-                    <div className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold ${alert.direction === "above" ? "bg-green-500/15 text-green-400 border border-green-500/30" : "bg-red-500/15 text-red-400 border border-red-500/30"}`}>
-                      {alert.direction === "above" ? <ArrowUpRight className="h-3.5 w-3.5" /> : <ArrowDownRight className="h-3.5 w-3.5" />}
+                    <div
+                      className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold border ${
+                        alert.direction === "above"
+                          ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/25"
+                          : "bg-rose-500/10 text-rose-500 border-rose-500/25"
+                      }`}
+                    >
+                      {alert.direction === "above" ? (
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      ) : (
+                        <ArrowDownRight className="h-3.5 w-3.5" />
+                      )}
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <p className="text-sm font-semibold">{alert.symbol}</p>
-                        {isTriggeredNow && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-green-500/15 text-green-400 border border-green-500/30 font-bold">TRIGGERED ✓</span>}
+                        <span className="text-sm font-semibold">{alert.symbol}</span>
+                        {isTriggeredNow && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-bold">
+                            TRIGGERED
+                          </span>
+                        )}
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        Alert when {alert.direction === "above" ? "above" : "below"}{" "}
-                        <span className="text-foreground font-medium">${alert.targetPrice.toLocaleString()}</span>
-                        {currentPrice && <span className="ml-1.5">• Now ${currentPrice.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>}
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {alert.direction === "above" ? "≥" : "≤"}{" "}
+                        <span className="font-mono font-medium text-foreground">
+                          ${alert.targetPrice.toLocaleString()}
+                        </span>
+                        {currentPrice ? (
+                          <span className="ml-2 font-mono">
+                            · Now ${currentPrice.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                          </span>
+                        ) : null}
                       </p>
                     </div>
                   </div>
-                  <button onClick={() => handleDelete(alert.id)} className="p-1.5 rounded-lg text-muted-foreground hover:text-red-400 hover:bg-red-500/10 transition-colors">
+                  <button
+                    onClick={() => handleDelete(alert.id)}
+                    className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                    aria-label="Delete alert"
+                  >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>

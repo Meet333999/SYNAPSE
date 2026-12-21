@@ -1,65 +1,82 @@
 import { NextRequest, NextResponse } from "next/server"
-import * as crypto from "crypto"
-import { otpStore } from "../send-otp/route"
-import { db } from "@/lib/firebase"
-import { doc, updateDoc, serverTimestamp } from "firebase/firestore"
+import {
+  OTP_COOKIE_NAME,
+  hashOtpValue,
+  signChallengeCookie,
+  verifyChallengeCookie,
+} from "../send-otp/route"
 
 const MAX_ATTEMPTS = 3
 
-function hashOTP(otp: string, uid: string): string {
-  return crypto.createHmac("sha256", uid).update(otp).digest("hex")
-}
-
 export async function POST(req: NextRequest) {
   try {
-    const { uid, otp } = await req.json() as { uid?: string; otp?: string }
+    const { uid, otp } = (await req.json()) as { uid?: string; otp?: string }
 
-    if (!uid || !otp || otp.length !== 6) {
+    if (!uid || !otp || otp.trim().length !== 6) {
       return NextResponse.json({ error: "Invalid request. OTP must be 6 digits." }, { status: 400 })
     }
 
-    const record = otpStore.get(uid)
-    if (!record) {
-      return NextResponse.json({ error: "No OTP found. Please request a new one." }, { status: 404 })
+    const record = verifyChallengeCookie(req.cookies.get(OTP_COOKIE_NAME)?.value)
+    if (!record || record.uid !== uid) {
+      return NextResponse.json(
+        { error: "No active OTP challenge found. Please request a new code." },
+        { status: 404 }
+      )
     }
 
-    // Check expiry
-    if (Date.now() > record.expiresAt) {
-      otpStore.delete(uid)
-      return NextResponse.json({ error: "OTP expired. Please request a new one." }, { status: 410 })
+    if (Date.now() > record.exp) {
+      const expired = NextResponse.json(
+        { error: "OTP expired. Please request a new one." },
+        { status: 410 }
+      )
+      expired.cookies.delete(OTP_COOKIE_NAME)
+      return expired
     }
 
-    // Check attempt limit
     if (record.attempts >= MAX_ATTEMPTS) {
-      otpStore.delete(uid)
-      return NextResponse.json({ error: "Too many attempts. Request a new OTP." }, { status: 429 })
+      const blocked = NextResponse.json(
+        { error: "Too many attempts. Request a new OTP." },
+        { status: 429 }
+      )
+      blocked.cookies.delete(OTP_COOKIE_NAME)
+      return blocked
     }
 
-    // Verify hash
-    const expected = hashOTP(otp.trim(), uid)
-    if (expected !== record.hashedOtp) {
-      otpStore.set(uid, { ...record, attempts: record.attempts + 1 })
-      const left = MAX_ATTEMPTS - record.attempts - 1
-      return NextResponse.json({
-        error: `Incorrect code. ${left} attempt${left !== 1 ? "s" : ""} remaining.`
-      }, { status: 401 })
+    const expected = hashOtpValue(otp.trim(), uid)
+    if (expected !== record.otpHash) {
+      const nextAttempts = record.attempts + 1
+      const left = MAX_ATTEMPTS - nextAttempts
+      const errRes = NextResponse.json(
+        {
+          error:
+            left > 0
+              ? `Incorrect code. ${left} attempt${left !== 1 ? "s" : ""} remaining.`
+              : "Too many incorrect attempts. Please request a new OTP.",
+        },
+        { status: 401 }
+      )
+      if (left <= 0) {
+        errRes.cookies.delete(OTP_COOKIE_NAME)
+      } else {
+        errRes.cookies.set(
+          OTP_COOKIE_NAME,
+          signChallengeCookie({ ...record, attempts: nextAttempts }),
+          {
+            httpOnly: true,
+            sameSite: "lax",
+            secure: process.env.NODE_ENV === "production",
+            path: "/",
+            maxAge: Math.max(1, Math.ceil((record.exp - Date.now()) / 1000)),
+          }
+        )
+      }
+      return errRes
     }
 
-    // Success — clear OTP record
-    otpStore.delete(uid)
-
-    // Mark 2FA enabled in Firestore
-    try {
-      await updateDoc(doc(db, "users", uid), {
-        twoFaEnabled: true,
-        twoFaEnabledAt: serverTimestamp(),
-      })
-    } catch (e) {
-      console.warn("Could not update Firestore 2FA status:", e)
-      // Non-fatal — OTP was correct, we report success
-    }
-
-    return NextResponse.json({ success: true, message: "2FA enabled successfully." })
+    // Success — clear OTP cookie; authenticated client persists twoFaEnabled to Firestore
+    const okRes = NextResponse.json({ success: true, message: "2FA verified successfully." })
+    okRes.cookies.delete(OTP_COOKIE_NAME)
+    return okRes
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     console.error("verify-otp error:", msg)

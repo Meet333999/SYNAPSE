@@ -1,0 +1,16 @@
+.git/
+node_modules/
+.next/
+out/
+coverage/
+backend/.venv/
+backend/**/__pycache__/
+**/__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+models/
+lightning_logs/
+result/
+*.log

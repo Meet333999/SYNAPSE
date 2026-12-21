@@ -1,172 +1,90 @@
-# 🧠 SYNAPSE — Advanced Crypto Intelligence Platform
+# SYNAPSE 2.0 — Multimodal Crypto Forecasting & Market Intelligence
 
-**SYNAPSE** is a premium, full-stack Fintech SaaS dashboard meticulously engineered to provide institutional-grade market insights to retail investors. By merging deep learning for time-series forecasting (Temporal Fusion Transformers) with advanced Large Language Model reasoning (Google Gemini / Ollama), SYNAPSE delivers a holistic, intelligent trading assistant experience.
-
-![SYNAPSE Banner](https://img.shields.io/badge/SYNAPSE-Crypto%20Intelligence-0ea5e9?style=for-the-badge&logo=codeforces&logoColor=white)
-![Next.js](https://img.shields.io/badge/Next.js%2016-App%20Router-black?style=for-the-badge&logo=nextdotjs&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)
-![PyTorch](https://img.shields.io/badge/PyTorch-TFT%20Model-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)
-![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-f5820d?style=for-the-badge&logo=firebase&logoColor=white)
+**SYNAPSE 2.0** is a full-stack cryptocurrency forecasting and market intelligence platform integrating pretrained time-series foundation models (**Amazon Chronos-2** and **Amazon Chronos-3**), **PELT** structural changepoint regime detection, live **Binance** WebSocket market telemetry, **Firebase** authentication & Firestore persistence, and centralized **Gemini** AI interpretation.
 
 ---
 
-## ✨ Core Features
-
-### 🤖 1. Hybrid AI Intelligence
-SYNAPSE employs a sophisticated Dual-Model Forecasting Architecture:
-*   **Temporal Fusion Transformers (TFT):** A PyTorch-based neural network model evaluates historical price data to generate robust 24-hour predictive intervals (quantiles).
-*   **LLM Reasoning Layer (Gemini / Ollama):** Analyzes the TFT numerical output alongside real-time market sentiment to produce actionable insights and confidence scores.
-*   **AI Chat Assistant:** A built-in "Senior Market Analyst" chatbot capable of interpreting portfolio health and answering granular market questions, falling back to local Llama 3.1 if API quotas are exceeded.
-
-### 📊 2. Real-Time Market Analytics
-*   **Live Binance Integration:** Streams real-time WebSocket data for over a dozen major trading pairs (BTC, ETH, SOL, AVAX, etc.).
-*   **Interactive Sparklines & Charts:** Provides fluid, interactive D3-powered (Recharts) data visualization for asset tracking.
-*   **Advanced Target Projections:** Formats AI-predicted target projections seamlessly into the UI.
-
-### 💼 3. Comprehensive Portfolio Management
-*   **Dynamic Tracking:** Live calculation of your portfolio's Profit & Loss (P&L), complete with visual asset distribution logic.
-*   **Automated Risk Analysis:** Employs AI to assess concentration risk, structural inefficiencies, and diversification strategies tailored to your exact holdings.
-*   **Cloud Synchronization:** Persists your portfolio composition and profile securely to Firebase Firestore in real-time.
-
-### 📰 4. Multi-Source Financial News Aggregator
-*   **Tri-API Failover:** Fetches, aggregates, and categorizes breaking crypto news from `CryptoCompare`, `CoinGecko`, and `NewsAPI`.
-*   **Intelligent Caching:** Implements TTL-based backend caching to dramatically reduce API rate limits and improve dashboard load times.
-*   **Algorithmic Tagging:** Automatically categorizes articles into sectors (Bitcoin, Ethereum, DeFi, NFTs, Regulation).
-
-### 🔐 5. Institutional-Grade Security
-*   **Dual-Factor Authentication (2FA):** Mandatory OTP delivered via Nodemailer integration ensures accounts remain secure.
-*   **Role-Based Firestore Rules:** Secures database operations preventing cross-user data spillage.
-
----
-
-## 🛠️ Technology Stack
-
-**Frontend Environment:**
-- **Framework:** Next.js 16 (App Router paradigm)
-- **UI Components:** React 19, Radix UI Primitives, Framer Motion
-- **Styling:** TailwindCSS 4 (Dark / Light Mode native)
-- **Data Visualization:** Recharts
-- **State Mgmt:** Zustand + Context API
-
-**Backend & Inference Engine:**
-- **Server:** FastAPI (High concurrency Python ASGI)
-- **Machine Learning:** PyTorch, PyTorch Forecasting (TFT)
-- **Data Manipulation:** Pandas & NumPy
-
-**Cloud Infrastructure & APIs:**
-- **Database & Auth:** Firebase App / Auth / Firestore
-- **LLMs:** Google Generative AI (Gemini Flash/Pro), Local Ollama (Llama 3.1)
-- **Market Data:** Binance Public REST / WebSocket WS
-
----
-<!--
-## 🚀 Installation & Setup Guide
-
-### 1. Prerequisites
-Ensure you have the following installed on your machine:
-*   **Node.js 20+**
-*   **Python 3.10+** (For the forecasting backend)
-*   **Git**
-
-### 2. Clone the Repository
-```bash
-git clone https://github.com/Meet333999/SYNAPSE.git
-cd SYNAPSE
-```
-
-### 3. Environment Variables (`.env.local`)
-Create a `.env.local` file in your root Next.js directory. Fill in your respective keys:
-
-```env
-# AI Model Keys (Includes Fallback Rotation)
-GEMINI_API_KEY_1=your_primary_gemini_key
-GEMINI_API_KEY_2=your_fallback_gemini_key
-
-# Firebase SDK Setup
-NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_api_key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_firebase_auth_domain
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_firebase_project_id
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_bucket
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
-
-# 2FA Email Configuration (Nodemailer)
-EMAIL_USER=your_smtp_email
-EMAIL_PASS=your_smtp_app_password
-
-# Machine Learning Backend
-TFT_API_URL=http://127.0.0.1:8000
-
-# Local LLM Fallback (Ollama)
-OLLAMA_URL=http://localhost:11434
-OLLAMA_MODEL=llama3.1:8b
-```
-
-### 4. Running the Frontend (Next.js Node)
-```bash
-# Install dependencies
-npm install
-
-# Start the development server
-npm run dev
-```
-*Frontend will be running on `http://localhost:3000`*
-
-### 5. Running the AI Inference Backend (FastAPI Python)
-The platform features an asynchronous Python backend that manages machine learning predictions and robust news aggregation.
-
-```bash
-cd backend/fastapi_tft
-
-# Create a virtual environment
-python -m venv venv
-
-# Activate virtual environment
-# Windows:
-venv\Scripts\activate
-# Mac/Linux:
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Boot the FastAPI uvicorn server
-uvicorn app.main:app --reload --port 8000
-```
-*Backend will be running on `http://127.0.0.1:8000`. You can test health via `/health`.*
-
----
--->
-## 📁 System Architecture
+## Core Architecture & Pipeline
 
 ```text
-SYNAPSE/
-├── src/
-│   ├── app/                # Next.js Server Pages & API Actions (actions.ts)
-│   ├── components/         # Modular React components (Charts, AppShell, Nav)
-│   ├── context/            # AuthContext and Providers
-│   └── services/           # Services (AI-cache structure, Ollama routing)
-├── backend/
-│   ├── fastapi_tft/app/    # FastAPI prediction service & News routing
-│   │   ├── main.py
-│   │   ├── predictor.py    # PyTorch TFT inference logic
-│   │   └── schemas.py      # Pydantic data validation
-│   └── services/           # Shared Python domain services
-└── models/                 # Cached PyTorch Model Weights (.ckpt)
+Binance Public APIs (REST OHLCV + WebSocket Tickers)
+        │
+        ├──▶ FastAPI Market Data Hub (/ws/market, /api/v1/market/*)
+        │         └── Shared in-memory price & kline cache
+        │
+        └──▶ Forecasting Engine (168h Context → 24h Horizon, 1h Frequency)
+                  ├── Amazon Chronos-2 (amazon/chronos-2, ~120M params)
+                  ├── Amazon Chronos-3 (amazon/chronos-3-tiny, ~25M params)
+                  ├── Rolling-Origin Backtester (MAE, RMSE, MAPE, wQL, Dir. Acc)
+                  └── PELT Regime Detector (ruptures RBF changepoints)
+                            │
+                            ▼
+                Centralized Gemini Service (GEMINI_API_KEY + GEMINI_MODEL)
+                  ├── Explains numerical Chronos forecasts & uncertainty cones
+                  └── Never modifies or fabricates numerical price targets
 ```
 
 ---
 
-## 🗺️ Engineering Roadmap
-- [X] Deploy TFT-based Time-Series Forecasting
-- [X] Multi-Key LLM Fallback Mechanism
-- [X] Local LLM (Ollama) Safety Net integration
-- [X] Responsive Modern UI with Dark Mode Native Integration
-- [ ] Implement Historical Portfolio Backtesting Engine
-- [ ] Connect On-chain Liquidity Data Visualizations
-- [ ] Native Mobile Application wrapper
+## Model Attribution
+
+- **Chronos-2** (`amazon/chronos-2`) and **Chronos-3** (`amazon/chronos-3-tiny` / `amazon/chronos-3-mini`) are pretrained time-series foundation models developed by **Amazon** ([HuggingFace Chronos-2](https://huggingface.co/amazon/chronos-2), [HuggingFace Chronos-3](https://huggingface.co/amazon/chronos-3-tiny)).
+- **SYNAPSE 2.0** contributes the Binance OHLCV ingestion pipeline, FastAPI dual-model adapter & memory management, PELT structural regime detection, rolling-origin historical evaluation, interactive Next.js visualization, and grounded Gemini interpretation layer.
 
 ---
 
-## 📄 License & Usage
-currently not for used by others, It represents a state-of-the-art approach to merging traditional quantitative algorithms with large language models. **Built for the next generation of risk-managed crypto traders.**
+## Measured CPU Benchmark (Local Validation)
+
+Measured on CPU (`torch 2.16.0`, `chronos-forecasting 3.0.0`, `168h` context → `24h` horizon, 3 rolling-origin windows):
+
+| Asset | Model | Load Time | Inference Latency | Process RSS | MAE | RMSE | MAPE | wQL |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| BTCUSDT | Chronos-2 (120M) | 1,710 ms | 115.9 ms | 895.7 MB | $929.25 | $1,127.81 | 2.02% | 0.01258 |
+| BTCUSDT | Chronos-3 (Tiny) | 747 ms | 137.0 ms | 561.2 MB | $881.79 | $1,062.28 | 1.91% | 0.01092 |
+| ETHUSDT | Chronos-2 (120M) | 1,356 ms | 98.1 ms | 1,017.6 MB | $40.71 | $48.56 | 2.66% | 0.01956 |
+| ETHUSDT | Chronos-3 (Tiny) | 770 ms | 138.8 ms | 592.4 MB | $38.70 | $46.93 | 2.53% | 0.01506 |
+| SOLUSDT | Chronos-2 (120M) | 1,473 ms | 116.3 ms | 1,049.1 MB | $1.47 | $1.81 | 2.49% | 0.01777 |
+| SOLUSDT | Chronos-3 (Tiny) | 755 ms | 131.8 ms | 606.2 MB | $1.47 | $1.85 | 2.49% | 0.01565 |
+
+---
+
+## Features
+
+- **Forecasting Studio (`/forecast`)**: Independent **Chronos-2** and **Chronos-3** selection, side-by-side **Compare Models** mode, unified historical + 24h quantile cone charts (`10%–90%`), PELT regime telemetry, rolling-origin walk-forward backtest metrics, and Gemini interpretation.
+- **Dashboard (`/`)**: Live portfolio valuation, BTC/ETH spot KPIs, tracked spot breadth/volume, multi-timeframe klines chart, Chronos-2 + PELT summary, Firestore watchlist, Fear & Greed Index, and Price Alerts.
+- **Market Explorer (`/markets` & `/markets/[symbol]`)**: Live Binance USDT spot pairs, search/filter/sort, coin profiles, and Gemini coin analysis.
+- **Portfolio (`/portfolio`)**: Firestore-synced holdings CRUD, P&L, allocation donut chart, CSV/PDF export, Chronos per-asset forecasts, Gemini risk review, and Gemini Investment Planner.
+- **Compare (`/compare`)**: 2–6 asset live comparison, 7-day normalized return curves, Chronos-2 target comparison, and Gemini analysis.
+- **Independent News (`/news` & `/news/[slug]`)**: Offline demonstration research dataset across 7 categories with search, filters, reading time, and related articles (zero external API or AI key required).
+- **AI Assistant (`/chat`)**: Centralized Gemini markdown analyst.
+- **Auth & Security**: Firebase Auth (Email/Password, Google OAuth, Password Recovery `/auth/forgot-password`), Email OTP 2FA via Nodemailer, and Firestore user settings persistence.
+
+---
+
+## Local Development
+
+### 1. Environment Setup
+Copy `.env.example` to `.env.local` and populate `GEMINI_API_KEY`, Firebase web config, and Gmail SMTP credentials.
+
+### 2. Python FastAPI Backend
+```bash
+uv venv backend/.venv --python 3.12
+uv pip install --python backend/.venv/Scripts/python.exe -r backend/requirements.txt
+backend/.venv/Scripts/uvicorn.exe backend.app.main:app --host 0.0.0.0 --port 8000
+```
+
+### 3. Next.js Frontend
+```bash
+npm install
+npm run dev
+```
+
+### 4. Tests & Verification
+```bash
+# Backend Chronos-2, Chronos-3, PELT & Backtest suite
+backend/.venv/Scripts/python.exe -m pytest backend/tests/test_forecasting.py -v
+
+# Frontend production build & lint
+npm run build
+npm run lint
+```

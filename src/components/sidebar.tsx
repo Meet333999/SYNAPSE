@@ -1,33 +1,100 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import {
-  LayoutDashboard, Briefcase, MessageSquare, Newspaper, Settings,
-  Zap, LogOut, ChevronRight, TrendingUp, GitCompareArrows, X,
+  LayoutDashboard,
+  TrendingUp,
+  Star,
+  Activity,
+  Briefcase,
+  GitCompareArrows,
+  Newspaper,
+  MessageSquare,
+  Bell,
+  Settings,
+  Zap,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/context/AuthContext"
-import { useRouter } from "next/navigation"
+import { useMarketConnection } from "@/context/MarketDataContext"
 
-const navigation = [
-  { name: "Dashboard",  href: "/",         icon: LayoutDashboard, badge: null },
-  { name: "Portfolio",  href: "/portfolio", icon: Briefcase,       badge: null },
-  { name: "Markets",    href: "/markets",   icon: TrendingUp,      badge: null },
-  { name: "Compare",    href: "/compare",   icon: GitCompareArrows,badge: null },
-  { name: "News",       href: "/news",      icon: Newspaper,       badge: "Live" },
-  { name: "AI Chat",    href: "/chat",      icon: MessageSquare,   badge: "AI" },
-  { name: "Settings",   href: "/settings",  icon: Settings,        badge: null },
+interface NavItem {
+  name: string
+  href: string
+  icon: React.ElementType
+  badge?: string
+}
+
+interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "OVERVIEW",
+    items: [{ name: "Dashboard", href: "/", icon: LayoutDashboard }],
+  },
+  {
+    label: "MARKETS",
+    items: [
+      { name: "Market Overview", href: "/markets", icon: TrendingUp },
+      { name: "Watchlist", href: "/watchlist", icon: Star },
+    ],
+  },
+  {
+    label: "ANALYTICS",
+    items: [
+      { name: "Forecasting", href: "/forecast", icon: Activity, badge: "2.0" },
+      { name: "Portfolio", href: "/portfolio", icon: Briefcase },
+      { name: "Compare", href: "/compare", icon: GitCompareArrows },
+      { name: "News", href: "/news", icon: Newspaper },
+    ],
+  },
+  {
+    label: "INTELLIGENCE",
+    items: [{ name: "AI Assistant", href: "/chat", icon: MessageSquare, badge: "AI" }],
+  },
+  {
+    label: "SYSTEM",
+    items: [
+      { name: "Notifications", href: "/notifications", icon: Bell },
+      { name: "Settings", href: "/settings", icon: Settings },
+    ],
+  },
+]
+
+export const MOBILE_DOCK_ITEMS: NavItem[] = [
+  { name: "Home", href: "/", icon: LayoutDashboard },
+  { name: "Markets", href: "/markets", icon: TrendingUp },
+  { name: "Forecast", href: "/forecast", icon: Activity },
+  { name: "Portfolio", href: "/portfolio", icon: Briefcase },
+  { name: "AI Chat", href: "/chat", icon: MessageSquare },
 ]
 
 interface SidebarProps {
   open?: boolean
   onClose?: () => void
+  collapsed?: boolean
+  onToggleCollapse?: () => void
+  unreadCount?: number
 }
 
-export function Sidebar({ open, onClose }: SidebarProps) {
+export function Sidebar({
+  open,
+  onClose,
+  collapsed = false,
+  onToggleCollapse,
+  unreadCount = 0,
+}: SidebarProps) {
   const pathname = usePathname()
   const { user, logOut } = useAuth()
+  const { connected, connectionMode } = useMarketConnection()
   const router = useRouter()
 
   const handleLogout = async () => {
@@ -36,126 +103,256 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   }
 
   const initials = user?.displayName
-    ? user.displayName.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)
-    : user?.email?.[0].toUpperCase() ?? "U"
+    ? user.displayName
+        .split(" ")
+        .map((n) => n[0])
+        .join("")
+        .toUpperCase()
+        .slice(0, 2)
+    : user?.email?.[0]?.toUpperCase() ?? "U"
 
-  const sidebarContent = (
-    <div
-      className="flex h-screen flex-col border-r border-border/60 bg-card"
-      style={{ width: "260px" }}
-    >
-      {/* Logo */}
-      <div className="flex h-16 items-center justify-between px-6 border-b border-border/60">
-        <Link href="/" className="flex items-center gap-3" onClick={onClose}>
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 shadow-lg shadow-blue-600/20">
-            <Zap className="h-5 w-5 text-white" />
-          </div>
-          <div>
-            <span className="font-bold text-lg gradient-text">SYNAPSE</span>
-            <p className="text-[10px] text-muted-foreground -mt-1">Crypto Intelligence</p>
-          </div>
-        </Link>
-        {/* Mobile close button */}
-        {onClose && (
-          <button onClick={onClose} className="md:hidden p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors">
-            <X className="h-4 w-4" />
-          </button>
+  const isRouteActive = (href: string) => {
+    if (href === "/") return pathname === "/"
+    return pathname === href || pathname.startsWith(`${href}/`)
+  }
+
+  const renderNavContent = (isMobileDrawer: boolean) => {
+    const isCompact = !isMobileDrawer && collapsed
+
+    return (
+      <div
+        className={cn(
+          "flex h-full flex-col border-r border-border bg-card transition-[width] duration-200 ease-out select-none",
+          isCompact ? "w-[74px]" : "w-[252px]"
         )}
-      </div>
-
-      {/* Live Marker */}
-      <div className="px-4 py-3">
-        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-green-500/10 border border-green-500/20">
-          <span className="live-dot h-2 w-2 rounded-full bg-green-500" />
-          <span className="text-xs text-green-400 font-medium">Live Market Data</span>
-        </div>
-      </div>
-
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
-        {navigation.map((item) => {
-          const active = pathname === item.href
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onClose}
-              className={cn(
-                "sidebar-link flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all group",
-                active
-                  ? "active bg-blue-600 text-white shadow-md shadow-blue-500/20"
-                  : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
-              )}
-            >
-              <item.icon className={cn("h-4 w-4 shrink-0", active ? "text-white" : "text-muted-foreground group-hover:text-foreground")} />
-              <span className="flex-1">{item.name}</span>
-              {item.badge && (
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
-                  item.badge === "Live" ? "bg-green-500/20 text-green-400" :
-                  item.badge === "AI"   ? "bg-purple-500/20 text-purple-400" : ""
-                )}>
-                  {item.badge}
-                </span>
-              )}
-              {active && <ChevronRight className="h-3 w-3 text-white shrink-0" />}
-            </Link>
-          )
-        })}
-      </nav>
-
-      {/* User Profile */}
-      <div className="p-3 border-t border-border/60">
-        <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-secondary/50 transition-colors group">
-          {user?.photoURL ? (
-            <img src={user.photoURL} alt="avatar" className="h-8 w-8 rounded-full object-cover ring-2 ring-blue-500/30" />
-          ) : (
-            <div className="h-8 w-8 rounded-full bg-blue-600/30 border border-blue-500/50 flex items-center justify-center text-xs font-bold text-blue-300">
-              {initials}
-            </div>
+      >
+        {/* Top Brand Lockup */}
+        <div
+          className={cn(
+            "flex h-[68px] items-center border-b border-border/80 px-4",
+            isCompact ? "justify-center" : "justify-between"
           )}
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-medium text-foreground truncate">{user?.displayName || "User"}</p>
-            <p className="text-[10px] text-muted-foreground truncate">{user?.email}</p>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="text-muted-foreground hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100"
-            title="Sign out"
+        >
+          <Link
+            href="/"
+            onClick={onClose}
+            className="flex items-center gap-2.5 min-w-0"
           >
-            <LogOut className="h-4 w-4" />
-          </button>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
+              <Zap className="h-4 w-4" />
+            </div>
+            {!isCompact && (
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-base tracking-tight text-foreground">
+                    SYNAPSE
+                  </span>
+                  <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-secondary text-muted-foreground">
+                    2.0
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground truncate -mt-0.5">
+                  Crypto Intelligence
+                </p>
+              </div>
+            )}
+          </Link>
+
+          {isMobileDrawer && onClose ? (
+            <button
+              onClick={onClose}
+              aria-label="Close navigation"
+              className="p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : (
+            !isCompact &&
+            onToggleCollapse && (
+              <button
+                onClick={onToggleCollapse}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            )
+          )}
+        </div>
+
+        {/* Expand button when collapsed */}
+        {isCompact && onToggleCollapse && (
+          <div className="flex justify-center pt-3">
+            <button
+              onClick={onToggleCollapse}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Live Feed Status Strip */}
+        {!isCompact && (
+          <div className="px-3.5 pt-3 pb-1">
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-secondary/55 border border-border/70">
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full",
+                    connected ? "bg-emerald-500 live-dot" : "bg-amber-500"
+                  )}
+                />
+                <span className="text-[11px] font-medium text-foreground">
+                  {connectionMode === "fastapi-ws"
+                    ? "Live Stream · Hub"
+                    : connectionMode === "binance-ws"
+                    ? "Live Stream · Binance"
+                    : "Cached Feed"}
+                </span>
+              </div>
+              <span className="text-[10px] font-mono text-muted-foreground uppercase">
+                Spot
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Navigation Groups */}
+        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label}>
+              {!isCompact && (
+                <p className="type-card-label px-2.5 pb-1.5">
+                  {group.label}
+                </p>
+              )}
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const active = isRouteActive(item.href)
+                  const showCount = item.href === "/notifications" && unreadCount > 0
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={onClose}
+                      title={isCompact ? item.name : undefined}
+                      className={cn(
+                        "flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-all duration-150",
+                        isCompact && "justify-center px-2",
+                        active
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground hover:bg-secondary/75"
+                      )}
+                    >
+                      <item.icon className="h-4 w-4 shrink-0" />
+                      {!isCompact && <span className="flex-1 truncate">{item.name}</span>}
+                      {!isCompact && showCount && (
+                        <span
+                          className={cn(
+                            "text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full",
+                            active
+                              ? "bg-primary-foreground/20 text-primary-foreground"
+                              : "bg-rose-500/15 text-rose-500"
+                          )}
+                        >
+                          {unreadCount > 9 ? "9+" : unreadCount}
+                        </span>
+                      )}
+                      {!isCompact && !showCount && item.badge && (
+                        <span
+                          className={cn(
+                            "text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full",
+                            active
+                              ? "bg-primary-foreground/15 text-primary-foreground"
+                              : "bg-secondary text-muted-foreground"
+                          )}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </Link>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        {/* User Footer */}
+        <div className="p-3 border-t border-border/80">
+          <div
+            className={cn(
+              "flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-secondary/60 transition-colors",
+              isCompact && "justify-center px-1"
+            )}
+          >
+            <div className="relative shrink-0">
+              {user?.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt="avatar"
+                  className="h-8 w-8 rounded-full object-cover border border-border"
+                />
+              ) : (
+                <div className="h-8 w-8 rounded-full bg-secondary border border-border flex items-center justify-center text-xs font-bold text-foreground">
+                  {initials}
+                </div>
+              )}
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-card" />
+            </div>
+
+            {!isCompact && (
+              <>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold text-foreground truncate">
+                    {user?.displayName || "SYNAPSE Trader"}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {user?.email}
+                  </p>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
-    </div>
-  )
+    )
+  }
 
   return (
     <>
-      {/* Desktop: fixed sidebar */}
-      <div className="hidden md:block fixed left-0 top-0 bottom-0 z-40" style={{ width: "var(--sidebar-width)" }}>
-        {sidebarContent}
-      </div>
+      {/* Desktop Fixed Sidebar */}
+      <aside className="hidden md:block fixed left-0 top-0 bottom-0 z-40">
+        {renderNavContent(false)}
+      </aside>
 
-      {/* Mobile: slide-in drawer */}
-      <>
-        {/* Backdrop */}
-        {open && (
-          <div
-            className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm md:hidden"
-            onClick={onClose}
-          />
-        )}
-        {/* Drawer */}
+      {/* Mobile Slide-Over Drawer */}
+      {open && (
         <div
-          className={cn(
-            "fixed left-0 top-0 bottom-0 z-50 md:hidden transition-transform duration-300 ease-in-out",
-            open ? "translate-x-0" : "-translate-x-full"
-          )}
-        >
-          {sidebarContent}
-        </div>
-      </>
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs md:hidden"
+          onClick={onClose}
+        />
+      )}
+      <aside
+        className={cn(
+          "fixed left-0 top-0 bottom-0 z-50 md:hidden transition-transform duration-200 ease-out",
+          open ? "translate-x-0" : "-translate-x-full"
+        )}
+      >
+        {renderNavContent(true)}
+      </aside>
     </>
   )
 }

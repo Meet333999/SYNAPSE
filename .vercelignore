@@ -1,0 +1,9 @@
+backend/
+models/
+lightning_logs/
+result/
+.pytest_cache/
+PROJECT_ANALYSIS.txt
+SYNAPSE_2_REPORT.txt
+.env.local
+.env*.local

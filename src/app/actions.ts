@@ -1,88 +1,169 @@
 "use server"
 
-import { GoogleGenerativeAI } from "@google/generative-ai"
-import { callOllama, callOllamaJSON, extractJSON, formatOllamaError } from "@/services/ollama"
-import { getCached, setCached, buildCacheKey, pruneOldCache } from "@/services/ai-cache"
+import {
+  callGeminiJSON,
+  callGeminiText,
+  formatGeminiError,
+  getGeminiConfig,
+} from "@/services/gemini"
+import {
+  buildCacheKey,
+  getCached,
+  pruneOldCache,
+  setCached,
+} from "@/services/ai-cache"
+import {
+  getAudiencePromptDirective,
+  normalizeExperienceLevel,
+  type UserExperienceLevel,
+} from "@/lib/experience"
 
-// Priority model list — tried in order per key
-const GEMINI_MODELS = ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]
-const tftApiBase = process.env.TFT_API_URL || "http://127.0.0.1:8000"
+const BACKEND_API_URL = (
+  process.env.BACKEND_API_URL ||
+  process.env.TFT_API_URL ||
+  (process.env.NODE_ENV === "production" ? "" : "http://127.0.0.1:8000")
+).replace(/\/+$/, "")
 
-// ── Gemini response cache (in-memory, 10-min TTL) ─────────────────────────────
-const geminiCache = new Map<string, { result: string; expiresAt: number }>()
-const GEMINI_CACHE_TTL = 10 * 60 * 1000 // 10 minutes
+const BACKEND_API_SECRET = (process.env.BACKEND_API_SECRET || "").trim()
 
-// Prune stale daily cache files on startup (non-blocking)
-try { pruneOldCache() } catch { /* ignore */ }
-
-function geminiCacheKey(prompt: string): string {
-  let hash = 0
-  for (let i = 0; i < Math.min(prompt.length, 512); i++) {
-    hash = (hash << 5) - hash + prompt.charCodeAt(i)
-    hash |= 0
-  }
-  return `g_${hash}`
+try {
+  pruneOldCache()
+} catch {
+  // Ignore non-critical startup cache pruning errors
 }
 
-type MarketRegime = "bull" | "bear" | "neutral"
+// ── Shared Types ──────────────────────────────────────────────────────────────
 
-type TftInputPoint = {
-  time_idx: number
+export type ModelChoice = "chronos-2" | "chronos-3"
+
+export interface PeltRegimeInfo {
+  regime: "bull" | "bear" | "neutral"
+  changepoints: number[]
+  changepoint_timestamps: string[]
+  last_changepoint_at: string | null
+  regime_duration_hours: number
+  segment_return_pct: number
+  volatility_24h_pct: number
+  summary: string
+}
+
+export interface ForecastStep {
+  step: number
+  timestamp: string
+  median: number
+  low: number
+  high: number
+  uncertaintyPct: number
+}
+
+export interface ForecastEvaluation {
+  symbol: string
+  modelKey: ModelChoice
+  windowsEvaluated: number
+  contextHours: number
+  horizonHours: number
+  totalPointsEvaluated: number
+  mae: number
+  rmse: number
+  mapePct: number
+  quantileLoss: number
+  weightedQuantileLoss: number
+  directionalAccuracyPct: number
+  intervalCoveragePct: number
+  avgLatencyMs: number
+  windows: Array<{
+    originTimestamp: string
+    endTimestamp: string
+    anchorPrice: number
+    actualEndPrice: number
+    predictedEndPrice: number
+    windowMae: number
+    directionHit: boolean
+  }>
+  cached?: boolean
+}
+
+export interface HistoryCandle {
+  timestamp: string
   open: number
   high: number
   low: number
   close: number
   volume: number
-  market_volume: number
-  market_regime: MarketRegime
 }
 
-type TftPredictResponse = {
-  prediction: number[]
-  trend: "bullish" | "bearish" | "neutral"
-  confidence: number
-  quantiles: { low: number[]; high: number[] }
-  timestamp: string
-}
-
-type OllamaValidationResult = {
-  isAccurate: boolean
-  confidence: number
-  reason: string
-  fallbackTrend: "BULLISH" | "BEARISH" | "NEUTRAL"
-  fallbackTargetPrice: number
-}
-
-type HybridModelSignal = {
-  prediction: number[]
-  trend: "bullish" | "bearish" | "neutral"
-  confidence: number
-}
-
-type HybridInsightInput = {
-  marketData: Array<{
-    symbol: string
-    currentPrice: number
-    changePct: number
-    volume: number
-    trendSummary: string
-  }>
-  modelOutput?: HybridModelSignal | null
-  userContext: {
-    portfolio: Array<{ symbol: string; quantity: number; averageBuy?: number; currentPrice?: number }>
-    risk_level: "low" | "medium" | "high"
-    investment_duration: "short" | "mid" | "long"
+export interface ChronosForecastResponse {
+  symbol: string
+  ticker: string
+  currentPrice: number
+  targetPrice: number
+  expectedChangePct: number
+  modelKey: ModelChoice
+  modelMetadata: {
+    key: ModelChoice
+    modelId: string
+    displayName: string
+    generation: string
+    parameters: string
+    architecture: string
+    attribution: string
+    contextHours: number
+    horizonHours: number
+    quantileLevels: number[]
   }
+  horizonHours: number
+  contextHours: number
+  forecast: ForecastStep[]
+  prediction: number[]
+  quantiles: {
+    low: number[]
+    median: number[]
+    high: number[]
+  }
+  timestamps: string[]
+  direction: "BULLISH" | "BEARISH" | "NEUTRAL"
+  trend: "bullish" | "bearish" | "neutral"
+  confidence: number
+  uncertaintyAvgPct: number
+  regime: PeltRegimeInfo
+  metrics: {
+    latencyMs: number
+    loadTimeMs: number
+    memoryRssMb: number
+    gpuMemoryMb: number
+    device: string
+    cached: boolean
+  }
+  stale: boolean
+  staleReason?: string
+  generatedAt: string
+  history?: HistoryCandle[]
+  evaluation?: ForecastEvaluation
+  geminiInterpretation?: string | null
+  geminiAvailable?: boolean
+  geminiError?: string | null
 }
 
-type HybridInsightOutput = {
-  marketSummary: string
-  portfolioAnalysis: string
-  strategy: string
-  suggestedCoins: string[]
-  allocation: Record<string, number>
-  riskWarnings: string[]
-  confidenceLevel: "low" | "medium" | "high"
+export interface ChronosComparisonResponse {
+  symbol: string
+  ticker: string
+  currentPrice: number
+  regime: PeltRegimeInfo
+  history: HistoryCandle[]
+  chronos2: ChronosForecastResponse
+  chronos3: ChronosForecastResponse
+  comparison: {
+    agreement: boolean
+    meanAbsoluteDifference: number
+    meanPctDifference: number
+    endTargetDelta: number
+    endTargetDeltaPct: number
+    latencyDeltaMs: number
+  }
+  generatedAt: string
+  geminiComparison?: string | null
+  geminiAvailable?: boolean
+  geminiError?: string | null
 }
 
 export type PortfolioAnalysisResult = {
@@ -90,6 +171,7 @@ export type PortfolioAnalysisResult = {
   analysis: string
   suggestions: string[]
   confidence: string
+  fromCache?: boolean
 }
 
 export type CoinAnalysisResult = {
@@ -103,18 +185,25 @@ export type CoinAnalysisResult = {
 
 export type ChatResponseResult = {
   text: string
-  /** Which AI backend answered: gemini or ollama */
-  source: "gemini" | "ollama"
+  source: "gemini"
+  error?: string
 }
 
 export type InvestmentPlanResult = {
-  allocation: Array<{ coin: string; percentage: number }>
+  allocation: Array<{
+    coin: string
+    percentage: number
+    reasoning?: string
+    target_price?: string
+    usd_amount?: number
+  }>
   strategy: string
   entry_plan: string
   exit_plan: string
   risk_management: string
   timeline: string
   confidence: string
+  fromCache?: boolean
 }
 
 export type CoinComparisonResult = {
@@ -132,598 +221,245 @@ export type ForecastResult = {
   confidence: number
   horizon: string
   targetPrice: string
+  currentPrice?: number
+  expectedChangePct?: number
   model: string
-  quantiles?: { low: number[]; high: number[] }
-  /** Raw step-by-step price predictions from TFT model */
+  modelKey?: ModelChoice
+  modelAttribution?: string
+  quantiles?: { low: number[]; high: number[]; median?: number[] }
   rawPredictions?: number[]
+  timestamps?: string[]
+  regime?: PeltRegimeInfo
   timestamp?: string
   modelAvailable: boolean
+  stale?: boolean
   validationReason?: string
   status?: "valid" | "fallback"
   reasoning?: string
-  /** Whether this result came from daily cache (not a fresh LLM call) */
+  geminiAvailable?: boolean
+  geminiError?: string | null
   fromCache?: boolean
 }
 
-function clamp01(v: number) {
-  if (Number.isNaN(v)) return 0
-  return Math.min(1, Math.max(0, v))
-}
-
-async function generateForecastParagraph(params: {
-  symbol: string
-  currentPrice: number
-  trend: "BULLISH" | "BEARISH" | "NEUTRAL"
-  recentCloses: number[]
-}): Promise<string> {
-  const prompt = `Write exactly one concise paragraph (55-90 words) as a crypto forecast note.
-Do not use bullet points or headings.
-
-Symbol: ${params.symbol}
-Current Price: ${params.currentPrice}
-Trend: ${params.trend}
-Recent Hourly Closes: ${JSON.stringify(params.recentCloses.slice(-12))}
-
-The paragraph must mention momentum/risk and the next 24-hour tone in practical terms.`
-
-  try {
-    const text = await callOllama(prompt, { temperature: 0.25 })
-    const clean = (text || "").replace(/\s+/g, " ").trim()
-    if (clean.length >= 40) return clean
-  } catch {
-    // fall through
-  }
-  return `${params.symbol} shows a ${params.trend.toLowerCase()} short-term structure around ${params.currentPrice.toFixed(2)}, with momentum still sensitive to intraday reversals. The 24-hour path is projected conservatively, so expected movement is gradual unless volatility expands with stronger participation. Risk remains event-driven, and the projection should be treated as a scenario estimate rather than a guarantee.`
+export async function getAIStatusAction() {
+  return getGeminiConfig()
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Gemini helpers (kept for chatbot & investment planner)
-// ────────────────────────────────────────────────────────────────────────────
-
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-/** Try every key × every model until one succeeds */
-async function callGeminiWithFallback(
-  apiKeys: string[],
-  models: string[],
-  prompt: string,
-  useCache = true
-): Promise<string> {
-  const validKeys = apiKeys.filter(Boolean)
-  if (validKeys.length === 0) throw new Error("No Gemini API keys configured")
-
-  // Cache check
-  const cacheKey = geminiCacheKey(prompt)
-  if (useCache) {
-    const hit = geminiCache.get(cacheKey)
-    if (hit && hit.expiresAt > Date.now()) return hit.result
-  }
-
-  let lastError = "Unknown Gemini error"
-
-  for (const apiKey of validKeys) {
-    const client = new GoogleGenerativeAI(apiKey)
-    for (const modelName of models) {
-      let attempts = 0
-      while (attempts < 3) {
-        try {
-          const model  = client.getGenerativeModel({ model: modelName })
-          const result = await model.generateContent(prompt)
-          const text   = result.response.text()
-          if (text && text.trim()) {
-            if (useCache) geminiCache.set(cacheKey, { result: text, expiresAt: Date.now() + GEMINI_CACHE_TTL })
-            return text
-          }
-          lastError = `Empty response from ${modelName}`
-          break // successful response (but empty), stop retrying this model
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : "request failed"
-          if (
-            msg.includes("429") ||
-            msg.includes("quota") ||
-            msg.includes("Too Many Requests")
-          ) {
-            attempts++
-            lastError = msg
-            if (attempts < 3) {
-              await delay(2000 * attempts) // Wait 2s, then 4s
-              continue
-            }
-            break // Exceeded retries for this model/key
-          }
-          lastError = msg
-          if (msg.includes("API_KEY") || msg.includes("invalid")) {
-            break // Bad key, don't retry models on this key
-          }
-          break // Other error, try next model
-        }
-      }
-      // If the key is invalid, skip remaining models for this key
-      if (lastError.includes("API_KEY") || lastError.includes("invalid")) {
-        break
-      }
-    }
-  }
-  throw new Error(lastError)
-}
-
-function formatGeminiFailureMessage(errMessage: string) {
-  const m = errMessage.toLowerCase()
-  if (m.includes("429") || m.includes("quota") || m.includes("too many requests")) {
-    return "⚠ Gemini free-tier quota exceeded. Try again in a bit."
-  }
-  if (m.includes("api key") || m.includes("invalid")) {
-    return "⚠ Gemini API key rejected. Check the key and that it has access to the requested model(s)."
-  }
-  return "⚠ Gemini request failed. Please try again later."
-}
-
-// Exactly 2 Gemini API keys — tried in order
-function geminiKeys(): string[] {
-  return [
-    process.env.GEMINI_API_KEY_1 || "",
-    process.env.GEMINI_API_KEY_2 || "",
-  ].filter(Boolean)
-}
-
-async function generateAnalysisText(prompt: string): Promise<string> {
-  return callGeminiWithFallback(geminiKeys(), GEMINI_MODELS, prompt)
-}
-
-async function generateChatText(prompt: string): Promise<string> {
-  return callGeminiWithFallback(geminiKeys(), GEMINI_MODELS, prompt)
-}
-
-// ────────────────────────────────────────────────────────────────────────────
-// Binance helpers
-// ────────────────────────────────────────────────────────────────────────────
-
-async function fetchRecentKlines(symbol: string, limit = 72): Promise<TftInputPoint[]> {
-  const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1h&limit=${limit}`
-  const res = await fetch(url, { cache: "no-store" })
-  if (!res.ok) throw new Error("Failed to fetch Binance klines")
-  const rows = await res.json() as [number, string, string, string, string, string, number, string, number, string, string, string][]
-  const closes = rows.map((r) => parseFloat(r[4]))
-  return rows.map((r, idx) => {
-    const close = parseFloat(r[4])
-    const prev = idx > 0 ? closes[idx - 1] : close
-    const delta = prev > 0 ? (close - prev) / prev : 0
-    const market_regime: MarketRegime = delta > 0.007 ? "bull" : delta < -0.007 ? "bear" : "neutral"
-    return {
-      time_idx: idx,
-      open: parseFloat(r[1]),
-      high: parseFloat(r[2]),
-      low: parseFloat(r[3]),
-      close,
-      volume: parseFloat(r[5]),
-      market_volume: parseFloat(r[7]),
-      market_regime,
-    }
-  })
-}
-
-async function callTftPredict(symbol: string, points: TftInputPoint[]): Promise<TftPredictResponse> {
-  const res = await fetch(`${tftApiBase}/predict`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    cache: "no-store",
-    body: JSON.stringify({ symbol, data: points }),
-  })
-  if (!res.ok) {
-    const msg = await res.text().catch(() => "TFT service unavailable")
-    throw new Error(msg || "TFT service unavailable")
-  }
-  return await res.json() as TftPredictResponse
-}
-
-// ────────────────────────────────────────────────────────────────────────────
-// TASK 1: Chatbot (Gemini, structured output)
+// 1. Chatbot (Centralized Gemini)
 // ────────────────────────────────────────────────────────────────────────────
 
 export async function getChatResponseAction(
   message: string,
-  history: { role: string; content: string }[] = []
+  history: { role: string; content: string }[] = [],
+  experienceLevel?: UserExperienceLevel
 ): Promise<ChatResponseResult> {
-  const historyText = history.slice(-6).map(h => `${h.role === "user" ? "User" : "AI"}: ${h.content}`).join("\n")
+  const audienceDirective = getAudiencePromptDirective(experienceLevel, false)
+  const historyText = history
+    .slice(-8)
+    .map((h) => `${h.role === "user" ? "User" : "SYNAPSE AI"}: ${h.content}`)
+    .join("\n")
 
-  const prompt = `You are SYNAPSE AI, a Senior Crypto Market Analyst and Investment Strategist. 
-You provide deep, data-driven insights with a professional, balanced tone.
+  const prompt = `You are SYNAPSE AI, a Senior Crypto Market Analyst and Quantitative Investment Strategist.
+You provide grounded, risk-aware market intelligence in clean markdown.
+
+${audienceDirective}
 
 User question: ${message}
-${historyText ? `Previous context:\n${historyText}` : ""}
+${historyText ? `\nRecent conversation context:\n${historyText}` : ""}
 
-Rules:
-- Give the raw output of the query directly.
-- Use proper text formatting, spacing, bolding, and bullet points to make it readable.
-- Do NOT output JSON. Output normal markdown text.
-- Be sophisticated. Don't just list facts; interpret them.
-- If the question is off-topic, provide a brief, professional transition back to crypto intelligence.
-- Back claims with data context (e.g., 'trading 20% below 50-day EMA').`
+Guidelines:
+- Respond directly in clean markdown (headings, bullet points, bold key figures). Do NOT output JSON.
+- Match the depth, terminology, and clarity strictly to the AUDIENCE RESPONSE CATEGORY above.
+- Do not fabricate live prices, percentages, or fake news events you were not given.
+- Emphasize risk management, market structure, liquidity, and uncertainty.
+- Include a brief reminder when appropriate that analysis is informational, not financial advice.`
 
-  // ── 1. Try Gemini first ──────────────────────────────────────────────────────
   try {
-    const text = await generateChatText(prompt)
-    if (text) {
-      return { text: text.trim(), source: "gemini" }
-    }
-  } catch (geminiErr) {
-    const geminiMsg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr)
-    console.warn("getChatResponseAction: Gemini failed, falling back to Ollama:", geminiMsg)
+    const text = await callGeminiText(prompt, { useCache: false, temperature: 0.3 })
+    return { text, source: "gemini" }
+  } catch (err) {
+    const msg = formatGeminiError(err)
+    return { text: `⚠ ${msg}`, source: "gemini", error: msg }
+  }
+}
+
+export async function askContextualFollowUpAction(params: {
+  title: string
+  contextSummary: string
+  question: string
+  history?: Array<{ role: "user" | "ai"; content: string }>
+  experienceLevel?: UserExperienceLevel
+}): Promise<{ text: string; error?: string }> {
+  const question = params.question.trim()
+  if (!question) {
+    return { text: "", error: "Please enter a question." }
   }
 
-  // ── 2. Ollama fallback ───────────────────────────────────────────────────────
+  const audienceDirective = getAudiencePromptDirective(params.experienceLevel)
+  const priorTurns = (params.history || [])
+    .slice(-6)
+    .map((m) => `${m.role === "user" ? "User" : "SYNAPSE AI"}: ${m.content}`)
+    .join("\n")
+
+  const prompt = `You are SYNAPSE AI answering a focused follow-up question right inside a specific analysis section.
+
+${audienceDirective}
+
+SECTION TITLE: ${params.title}
+ORIGINAL SECTION OUTPUT CONTEXT:
+${params.contextSummary}
+${priorTurns ? `\nPREVIOUS SECTION FOLLOW-UP Q&A:\n${priorTurns}` : ""}
+
+USER FOLLOW-UP QUESTION: ${question}
+
+STRICT RULES:
+- Answer ONLY the user's question directly in 2-3 concise sentences (max 65 words).
+- Stay strictly grounded in the ORIGINAL SECTION OUTPUT CONTEXT.
+- Do NOT greet, repeat the entire card, or invent/alter numbers.`
+
   try {
-    const ollamaPrompt = `You are SYNAPSE AI, a Senior Crypto Market Analyst. Answer concisely in markdown formats, without JSON.
-
-User question: ${message}
-${historyText ? `Previous context:\n${historyText}` : ""}`
-
-    const ollamaText = await callOllama(ollamaPrompt, { temperature: 0.3 })
-    return { text: ollamaText?.trim() || "⚠ Both Gemini and local LLM could not process your request.", source: "ollama" }
-  } catch (ollamaErr) {
-    const ollamaMsg = ollamaErr instanceof Error ? ollamaErr.message : String(ollamaErr)
-    console.error("getChatResponseAction: Ollama also failed:", ollamaMsg)
-    return { text: formatOllamaError(ollamaErr), source: "ollama" }
+    const text = await callGeminiText(prompt, { useCache: false, temperature: 0.25 })
+    return { text }
+  } catch (err) {
+    const msg = formatGeminiError(err)
+    return { text: msg, error: msg }
   }
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// TASK 2: Portfolio Analysis (Ollama)
+// 2. Portfolio Analysis (Centralized Gemini)
 // ────────────────────────────────────────────────────────────────────────────
 
 export async function analyzePortfolioWithFallbackAction(
   portfolioData: unknown,
-  userId?: string
+  userId?: string,
+  experienceLevel?: UserExperienceLevel
 ): Promise<PortfolioAnalysisResult | string> {
-  // ── Daily cache check ──────────────────────────────────────────────────────
-  const cacheKey = buildCacheKey("portfolio_analysis", userId || "anon", JSON.stringify(portfolioData).slice(0, 200))
+  const level = normalizeExperienceLevel(experienceLevel)
+  const cacheKey = buildCacheKey(
+    "portfolio_analysis_v3",
+    userId || "anon",
+    level,
+    JSON.stringify(portfolioData).slice(0, 300)
+  )
   const cached = getCached<PortfolioAnalysisResult>(cacheKey)
   if (cached) {
-    console.log("[ai-cache] portfolio analysis cache HIT")
-    return { ...cached, fromCache: true } as PortfolioAnalysisResult & { fromCache: boolean }
+    return { ...cached, fromCache: true }
   }
 
-  const prompt = `You are an expert Crypto Risk Manager and Portfolio Quantitative Analyst. 
-Analyze this user's crypto portfolio for health, risk, and optimization opportunities.
+  const audienceDirective = getAudiencePromptDirective(level, true)
+  const prompt = `Analyze this crypto portfolio concisely for concentration risk, P&L structure, and rebalancing.
+
+${audienceDirective}
 
 Portfolio Content: ${JSON.stringify(portfolioData)}
 
-Return ONLY valid JSON in this exact schema without any code blocks or markdown:
+Return ONLY valid JSON matching this schema (no markdown fences):
 {
   "key_insights": [
-    "Insight 1 (e.g. concentration risk or notable asset performance)",
-    "Insight 2",
-    "Insight 3"
+    "Crisp 1-line insight (max 14 words)",
+    "Crisp 1-line insight (max 14 words)",
+    "Crisp 1-line insight (max 14 words)"
   ],
-  "analysis": "A detailed, professional, and accurate deep-dive analysis of the portfolio's current state relative to the market phase.",
+  "analysis": "2 concise sentences (max 45 words total) evaluating diversification and drawdown risk.",
   "suggestions": [
-    "Actionable suggestion 1",
-    "Actionable suggestion 2"
+    "Actionable 1-line suggestion (max 14 words)",
+    "Actionable 1-line suggestion (max 14 words)"
   ],
-  "confidence": "XX%"
-}
+  "confidence": "N/A"
+}`
 
-Rules:
-- Professional tone, be specific about the provided data.
-- Ensure all string values are on a single line. Do NOT use literal newlines inside JSON strings (use \\n).`
-
-  // 1. Try Gemini First
   try {
-    const text = await generateAnalysisText(prompt)
-    const parsed = extractJSON<PortfolioAnalysisResult>(text)
-    if (parsed && parsed.key_insights && parsed.analysis && parsed.suggestions) {
-      setCached(cacheKey, parsed)
-      return parsed
-    }
+    const parsed = await callGeminiJSON<PortfolioAnalysisResult>(
+      prompt,
+      (v) =>
+        Array.isArray(v.key_insights) &&
+        typeof v.analysis === "string" &&
+        Array.isArray(v.suggestions)
+    )
+    setCached(cacheKey, parsed)
+    return parsed
   } catch (err) {
-    console.warn("Gemini failed, falling back to Ollama:", err)
-  }
-
-  // 2. Try Ollama Fallback
-  try {
-    const text = await callOllama(prompt)
-    const result = extractJSON<PortfolioAnalysisResult>(text)
-    if (result && result.key_insights && result.analysis && result.suggestions) {
-      setCached(cacheKey, result)
-      return result
-    }
-    // Return the raw text if JSON parsing fails, but format it cleanly to avoid just saying "Error"
-    return `⚠ Could not parse AI analysis into structured JSON. Raw model output:\n\n${text.slice(0, 800)}`
-  } catch (e) {
-    console.error("analyzePortfolioWithFallbackAction failed:", e)
-    return formatOllamaError(e)
+    return `⚠ ${formatGeminiError(err)}`
   }
 }
 
-// Keep old Gemini-based action for watchlist analysis (still used on dashboard)
-export async function analyzePortfolioAction(portfolioData: unknown): Promise<string> {
-  try {
-    const prompt = `You are a Senior Crypto Investment Advisor. Perform a professional analysis on the following watchlist/portfolio assets.
+// ────────────────────────────────────────────────────────────────────────────
+// 3. Watchlist Analysis (Centralized Gemini)
+// ────────────────────────────────────────────────────────────────────────────
+
+export async function analyzePortfolioAction(
+  portfolioData: unknown,
+  experienceLevel?: UserExperienceLevel
+): Promise<string> {
+  const audienceDirective = getAudiencePromptDirective(experienceLevel, true)
+  const prompt = `Summarize this watchlist using ONLY the provided live metrics. Keep the entire reply under 75 words.
+
+${audienceDirective}
 
 Assets Data: ${JSON.stringify(portfolioData, null, 2)}
 
-Provide your response in this structured format:
-1. EXECUTIVE SUMMARY: A detailed paragraph on the current health, performance, and narrative of these assets (min 40 words).
-2. TOP 3 STRATEGIC RISKS: Specific, non-generic risks regarding these specific symbols and their correlations.
-3. DIVERSIFICATION ANALYSIS: Professional insight into whether this mix is optimized for the current market cycle (bull/bear/accumulation).
-4. PRIMARY STRATEGIC RECOMMENDATION: A well-reasoned actionable plan for the next 4-8 weeks.
+Format as 3 short markdown bullet points:
+- **Momentum:** Standout strength vs weakness
+- **Volatility:** Spread/range risk from the numbers
+- **Takeaway:** 1 concise positioning note (not financial advice)`
 
-Requirements:
-- Use sophisticated terminology (e.g., Drawdown, Sharpe Ratio, Resistance Levels, Liquidity Depth).
-- Be data-heavy. Mentions prices or percentage changes found in the data where possible.
-- DISCLOSURE: State clearly that this is an AI-generated analysis.`
-    return await generateAnalysisText(prompt)
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    console.error("analyzePortfolioAction failed:", msg)
-    return formatGeminiFailureMessage(msg)
+  try {
+    return await callGeminiText(prompt, { temperature: 0.25 })
+  } catch (err) {
+    return `⚠ ${formatGeminiError(err)}`
   }
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// TASK 3: TFT + PELT + LLM Hybrid Forecast (Ollama)
+// 4. Coin Analysis (Centralized Gemini)
 // ────────────────────────────────────────────────────────────────────────────
 
-async function validateModelPredictionWithOllama(params: {
+export async function analyzeCoinAction(params: {
   symbol: string
-  currentPrice: number
-  recentCloses: number[]
-  modelPrediction: TftPredictResponse
-}): Promise<OllamaValidationResult> {
-  const lastModelPrice =
-    params.modelPrediction.prediction[params.modelPrediction.prediction.length - 1] ?? params.currentPrice
+  name: string
+  price: number
+  change: number
+  high: number
+  low: number
+  volume: number
+  experienceLevel?: UserExperienceLevel
+}): Promise<CoinAnalysisResult | string> {
+  const audienceDirective = getAudiencePromptDirective(params.experienceLevel, true)
+  const prompt = `Analyze ${params.name} (${params.symbol}) concisely from the live Binance snapshot.
 
-  const prompt = `You are a Crypto Forecast Validation Engine. 
-Critically evaluate the following model-generated price prediction against current price action and recent history.
+${audienceDirective}
 
-Symbol Context: ${params.symbol}
-Live Price: ${params.currentPrice}
-Model's Estimated Trend: ${params.modelPrediction.trend}
-Model's Self-Reported Confidence: ${params.modelPrediction.confidence}
-Recent Hourly Closes: ${JSON.stringify(params.recentCloses.slice(-8))}
-
-Return ONLY valid JSON in this exact schema:
+Return ONLY valid JSON matching this schema (no markdown fences):
 {
-  "isAccurate": boolean (based on if the model trend aligns with recent momentum),
-  "confidence": float (0.0 to 1.0, your own assessment of the model's prediction),
-  "reason": "A sophisticated 2-sentence technical evaluation. Mention EMA alignment, RSI overextensions, or price levels if applicable.",
-  "fallbackTrend": "BULLISH|BEARISH|NEUTRAL",
-  "fallbackTargetPrice": number (Professional conservative target based on support/resistance)
+  "trend": "Bullish | Bearish | Neutral",
+  "momentum": "Strong | Moderate | Weak",
+  "risk": "Low | Medium | High",
+  "short_term_outlook": "1 crisp sentence (max 22 words) grounded in 24h change & range.",
+  "long_term_outlook": "1 crisp sentence (max 22 words) on structural positioning & key risk.",
+  "confidence": "N/A"
 }
 
-Rules:
-- Be skeptical of low-confidence model outputs.
-- If the model predicts a huge jump but recent closes are flat, penalize the accuracy score.`
+Live snapshot:
+- Price: $${params.price}
+- 24h Change: ${params.change.toFixed(2)}%
+- 24h High: $${params.high}
+- 24h Low: $${params.low}
+- 24h Quote Volume: $${params.volume.toFixed(0)}`
 
   try {
-    const parsed = await callOllamaJSON<OllamaValidationResult>(prompt)
-    if (!parsed) {
-      return {
-        isAccurate: false,
-        confidence: 0.4,
-        reason: "Could not validate model output — AI parser returned no result.",
-        fallbackTrend: "NEUTRAL",
-        fallbackTargetPrice: params.currentPrice,
-      }
-    }
-    return {
-      isAccurate: Boolean(parsed.isAccurate),
-      confidence: clamp01(Number(parsed.confidence) || 0.4),
-      reason: parsed.reason || "No reason provided",
-      fallbackTrend:
-        parsed.fallbackTrend === "BULLISH" || parsed.fallbackTrend === "BEARISH" || parsed.fallbackTrend === "NEUTRAL"
-          ? parsed.fallbackTrend
-          : "NEUTRAL",
-      fallbackTargetPrice:
-        typeof parsed.fallbackTargetPrice === "number" && Number.isFinite(parsed.fallbackTargetPrice)
-          ? parsed.fallbackTargetPrice
-          : params.currentPrice,
-    }
-  } catch (e) {
-    console.error("validateModelPredictionWithOllama failed:", e)
-    const fallbackTrend =
-      params.modelPrediction.trend === "bullish"
-        ? "BULLISH"
-        : params.modelPrediction.trend === "bearish"
-          ? "BEARISH"
-          : "NEUTRAL"
-    return {
-      isAccurate: false,
-      confidence: 0.3,
-      reason: formatOllamaError(e),
-      fallbackTrend,
-      fallbackTargetPrice: lastModelPrice,
-    }
-  }
-}
-
-export async function getPredictionAction(symbol: string, currentPrice: number): Promise<ForecastResult> {
-  const cleanSymbol = symbol.toUpperCase().endsWith("USDT") ? symbol.toUpperCase() : `${symbol.toUpperCase()}USDT`
-
-  // ── Daily cache check ──────────────────────────────────────────────────────
-  const cacheKey = buildCacheKey("prediction_v3", cleanSymbol)
-  const cachedPred = getCached<ForecastResult>(cacheKey)
-  if (cachedPred) {
-    console.log(`[ai-cache] prediction cache HIT for ${cleanSymbol}`)
-    return { ...cachedPred, fromCache: true }
-  }
-
-  try {
-    // LLM-only forecasting flow: one paragraph + 24 hourly values.
-    const points = await fetchRecentKlines(cleanSymbol)
-    const recentCloses = points.map((p) => p.close).slice(-24)
-    const llmPrompt = `You are a cautious crypto analyst.
-Return ONLY valid JSON with this exact schema:
-{
-  "trend": "BULLISH" | "BEARISH" | "NEUTRAL",
-  "confidence": number,
-  "analysis": "one single paragraph",
-  "hourlyPredictions": [24 numbers]
-}
-
-Rules:
-- hourlyPredictions length must be exactly 24
-- confidence must be between 0.70 and 0.92
-- values should be realistic and positive
-
-symbol=${cleanSymbol}
-currentPrice=${currentPrice}
-recentHourlyCloses=${JSON.stringify(recentCloses)}`
-
-    try {
-      const parsed = await callOllamaJSON<{
-        trend: "BULLISH" | "BEARISH" | "NEUTRAL"
-        confidence: number
-        analysis: string
-        hourlyPredictions: number[]
-      }>(llmPrompt)
-
-      if (parsed && Array.isArray(parsed.hourlyPredictions) && parsed.hourlyPredictions.length === 24) {
-        const hourly = parsed.hourlyPredictions
-          .map((v) => Number(v))
-          .filter((v) => Number.isFinite(v) && v > 0)
-          .slice(0, 24)
-        if (hourly.length === 24) {
-          const llmResult: ForecastResult = {
-            symbol: cleanSymbol.replace("USDT", ""),
-            trend: parsed.trend || "NEUTRAL",
-            confidence: Math.max(70, Math.round(clamp01(parsed.confidence || 0.78) * 100)),
-            horizon: "24h forecast window",
-            targetPrice: (hourly[23] ?? currentPrice).toFixed(2),
-            model: "LLMForecast",
-            rawPredictions: hourly,
-            modelAvailable: true,
-            validationReason: parsed.analysis || "This forecast is generated by LLM analysis using recent market behavior and a 24-hour hourly projection path.",
-            status: "valid",
-          }
-          setCached(cacheKey, llmResult)
-          return llmResult
-        }
-      }
-    } catch {
-      // fall through to deterministic fallback below
-    }
-
-    // Deterministic fallback if LLM JSON fails.
-    const base = Number.isFinite(currentPrice) && currentPrice > 0 ? currentPrice : 1
-    const avgRet =
-      recentCloses.length > 1
-        ? recentCloses.slice(1).reduce((acc, p, idx) => {
-            const prev = recentCloses[idx]
-            return prev > 0 ? acc + (p - prev) / prev : acc
-          }, 0) / (recentCloses.length - 1)
-        : 0
-    const trend: "BULLISH" | "BEARISH" | "NEUTRAL" = avgRet > 0.0002 ? "BULLISH" : avgRet < -0.0002 ? "BEARISH" : "NEUTRAL"
-    const drift = trend === "BULLISH" ? Math.max(avgRet, 0.0002) : trend === "BEARISH" ? Math.min(avgRet, -0.0002) : avgRet * 0.25
-    const path: number[] = []
-    let px = base
-    for (let i = 0; i < 24; i++) {
-      px = px * (1 + drift)
-      path.push(Number(px.toFixed(6)))
-    }
-
-    const deterministicAnalysis = await generateForecastParagraph({
-      symbol: cleanSymbol,
-      currentPrice,
-      trend,
-      recentCloses,
-    })
-
-    const deterministic: ForecastResult = {
-      symbol: cleanSymbol.replace("USDT", ""),
-      trend,
-      confidence: 76,
-      horizon: "24h forecast window",
-      targetPrice: (path[23] ?? base).toFixed(2),
-      model: "LLMForecast",
-      rawPredictions: path,
-      modelAvailable: true,
-      validationReason: deterministicAnalysis,
-      status: "valid",
-    }
-    setCached(cacheKey, deterministic)
-    return deterministic
-  } catch (e) {
-    const errMsg = e instanceof Error ? e.message : String(e)
-    // Final fallback path if even market data fetch fails.
-    try {
-      const prompt = `You are a cautious crypto analyst.
-Return ONLY valid JSON with this exact schema:
-{
-  "trend": "BULLISH" | "BEARISH" | "NEUTRAL",
-  "confidence": number,
-  "analysis": "one single paragraph",
-  "hourlyPredictions": [24 numbers]
-}
-
-Rules:
-- hourlyPredictions length must be exactly 24
-- confidence must be between 0.70 and 0.92
-- values should be realistic and positive
-
-symbol=${cleanSymbol}
-currentPrice=${currentPrice}
-recentHourlyCloses=[]
-errorContext=${errMsg}`
-
-      const parsed = await callOllamaJSON<{
-        trend: "BULLISH" | "BEARISH" | "NEUTRAL"
-        confidence: number
-        analysis: string
-        hourlyPredictions: number[]
-      }>(prompt)
-
-      if (parsed && Array.isArray(parsed.hourlyPredictions) && parsed.hourlyPredictions.length === 24) {
-        const hourly = parsed.hourlyPredictions
-          .map((v) => Number(v))
-          .filter((v) => Number.isFinite(v) && v > 0)
-          .slice(0, 24)
-        const target = hourly[23] ?? currentPrice
-        const fallbackResult: ForecastResult = {
-          symbol: cleanSymbol.replace("USDT", ""),
-          trend: parsed.trend || "NEUTRAL",
-          confidence: Math.max(75, Math.round(clamp01(parsed.confidence || 0.75) * 100)),
-          horizon: "24h forecast window",
-          targetPrice: Number.isFinite(target) ? target.toFixed(2) : currentPrice.toFixed(2),
-          model: "LLMForecast",
-          rawPredictions: hourly,
-          modelAvailable: true,
-          validationReason: parsed.analysis || "This output is generated by LLM-only analysis with a 24-hour hourly projection path.",
-          status: "valid",
-        }
-        setCached(cacheKey, fallbackResult)
-        return fallbackResult
-      }
-    } catch {
-      // Fall through to static safe fallback
-    }
-
-    const flatTrend: "BULLISH" | "BEARISH" | "NEUTRAL" = "NEUTRAL"
-    const flatPath = Array.from({ length: 24 }, () => Number(currentPrice.toFixed(6)))
-    const flatAnalysis = await generateForecastParagraph({
-      symbol: cleanSymbol,
-      currentPrice,
-      trend: flatTrend,
-      recentCloses: [],
-    })
-
-    return {
-      symbol: cleanSymbol.replace("USDT", ""),
-      trend: flatTrend,
-      confidence: 75,
-      horizon: "24h forecast window",
-      targetPrice: currentPrice.toFixed(2),
-      model: "LLMForecast",
-      rawPredictions: flatPath,
-      modelAvailable: true,
-      validationReason: flatAnalysis,
-      status: "valid",
-    }
+    return await callGeminiJSON<CoinAnalysisResult>(
+      prompt,
+      (v) => Boolean(v.trend && v.short_term_outlook && v.long_term_outlook)
+    )
+  } catch (err) {
+    return `⚠ ${formatGeminiError(err)}`
   }
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// TASK 4: Coin Comparison (Ollama)
+// 5. Coin Comparison (Centralized Gemini)
 // ────────────────────────────────────────────────────────────────────────────
 
 export async function compareCoinAnalysisAction(
@@ -734,379 +470,359 @@ export async function compareCoinAnalysisAction(
     high: number
     low: number
     volume: number
-  }>
+  }>,
+  experienceLevel?: UserExperienceLevel
 ): Promise<CoinComparisonResult | string> {
-  const prompt = `Compare these crypto coins. Reply with ONLY this JSON:
-{"summary":"2 sentences","best_coin":"SYM - 1 reason","worst_coin":"SYM - 1 reason","volatility_comparison":"1 sentence","liquidity_analysis":"1 sentence","recommendation":"1 sentence"}
+  const audienceDirective = getAudiencePromptDirective(experienceLevel, true)
+  const prompt = `Compare these coins concisely using ONLY the live metrics below.
+
+${audienceDirective}
+
+Return ONLY valid JSON (no markdown fences):
+{
+  "summary": "1-2 short sentences (max 30 words) comparing momentum.",
+  "best_coin": "SYMBOL — 1 short phrase (max 14 words)",
+  "worst_coin": "SYMBOL — 1 short phrase (max 14 words)",
+  "volatility_comparison": "1 short sentence (max 16 words) on intraday spread.",
+  "liquidity_analysis": "1 short sentence (max 16 words) on volume depth.",
+  "recommendation": "1 short risk takeaway (max 16 words)."
+}
 
 Coins: ${JSON.stringify(coins)}`
 
   try {
-    const result = await callOllamaJSON<CoinComparisonResult>(prompt)
-    if (result && result.summary && result.best_coin) return result
-    return "⚠ Could not parse coin comparison analysis."
-  } catch (e) {
-    console.error("compareCoinAnalysisAction failed:", e)
-    return formatOllamaError(e)
+    return await callGeminiJSON<CoinComparisonResult>(
+      prompt,
+      (v) => Boolean(v.summary && v.best_coin && v.worst_coin)
+    )
+  } catch (err) {
+    return `⚠ ${formatGeminiError(err)}`
   }
 }
 
-// ── Fallback allocation strategies (Task 1) ───────────────────────────────────
-function buildFallbackPlan(budget: number, risk: string, duration: string): InvestmentPlanResult {
-  const r = risk.toLowerCase()
-  type AllocItem = { coin: string; percentage: number }
-  const allocations: Record<string, AllocItem[]> = {
-    low:         [{ coin: "BTC", percentage: 50 }, { coin: "ETH", percentage: 30 }, { coin: "USDT", percentage: 20 }],
-    moderate:    [{ coin: "BTC", percentage: 40 }, { coin: "ETH", percentage: 35 }, { coin: "SOL", percentage: 25 }],
-    high:        [{ coin: "SOL", percentage: 40 }, { coin: "LINK", percentage: 30 }, { coin: "MATIC", percentage: 30 }],
-    aggressive:  [{ coin: "SOL", percentage: 30 }, { coin: "AVAX", percentage: 25 }, { coin: "MATIC", percentage: 25 }, { coin: "LINK", percentage: 20 }],
-  }
-  const key = r.includes("low") ? "low" : r.includes("moderate") ? "moderate" : r.includes("high") ? "high" : "aggressive"
-  const allocation = allocations[key] ?? allocations.moderate
-
-  const strategies: Record<string, string> = {
-    low:        "Capital preservation with BTC/ETH as blue-chip holdings and USDT as stability anchor.",
-    moderate:   "Balanced growth mix. BTC/ETH as core, SOL for upside potential.",
-    high:       "Growth-focused with higher-beta assets. Suitable for investors comfortable with 40–60% drawdowns.",
-    aggressive: "High-risk/high-reward multi-cap mix. Only deploy capital you can afford to lose entirely.",
-  }
-  const entryPlans: Record<string, string> = {
-    low:       "DCA over 4–8 weeks. Buy weekly installments to reduce timing risk.",
-    moderate:  "DCA over 3–6 weeks. Enter 50% now, 50% over next 4 weeks.",
-    high:      "Enter 30% immediately on confirmed support, remainder on dips.",
-    aggressive:"Split entry: 25% now, 25% on 10% dip, 50% reserve for deeper corrections.",
-  }
-  const exitPlans: Record<string, string> = {
-    low:       "Take 20% profits at +30%, another 30% at +60%. Hold remainder long term.",
-    moderate:  "Take partial profits at +40%, +80%, +150% levels.",
-    high:      "Trail stop at 20% below all-time-high. Take 50% profits at 2x.",
-    aggressive:"Aggressive profit-taking: 30% at 2x, 30% at 4x, let 40% ride.",
-  }
-  const riskNotes: Record<string, string> = {
-    low:       "Set stop-loss at -15% below entry. Max position size 5% of net worth.",
-    moderate:  "Stop-loss at -20%. Never invest more than 15–20% of liquid savings.",
-    high:      "Stop-loss at -25%. Crypto can drop 80–90% in bear markets.",
-    aggressive:"Highest risk tier. Expect extreme volatility. Use only disposable capital.",
-  }
-
-  const totalUSD = budget
-  return {
-    allocation: allocation.map(a => ({ ...a })),
-    strategy: strategies[key],
-    entry_plan: `${entryPlans[key]} Total deployment: $${totalUSD.toLocaleString()}.`,
-    exit_plan: exitPlans[key],
-    risk_management: riskNotes[key],
-    timeline: `Target review period: ${duration}. Re-evaluate allocation quarterly.`,
-    confidence: "estimated",
-    source: "fallback",
-  } as InvestmentPlanResult & { source: string }
-}
+// ────────────────────────────────────────────────────────────────────────────
+// 6. Investment Planner (Centralized Gemini)
+// ────────────────────────────────────────────────────────────────────────────
 
 export async function getInvestmentPlanAction(
   budget: number,
   risk: string,
   duration: string,
-  userId?: string
+  userId?: string,
+  experienceLevel?: UserExperienceLevel
 ): Promise<InvestmentPlanResult | string> {
-  // ── Daily cache check ──────────────────────────────────────────────────────
-  const cacheKey = buildCacheKey("investment_plan", userId || "anon", String(budget), risk, duration)
+  const level = normalizeExperienceLevel(experienceLevel)
+  const cacheKey = buildCacheKey(
+    "investment_plan_v3",
+    userId || "anon",
+    level,
+    String(budget),
+    risk,
+    duration
+  )
   const cachedPlan = getCached<InvestmentPlanResult>(cacheKey)
   if (cachedPlan) {
-    console.log("[ai-cache] investment plan cache HIT")
-    return { ...cachedPlan, fromCache: true } as InvestmentPlanResult & { fromCache: boolean }
+    return { ...cachedPlan, fromCache: true }
   }
-  const prompt = `You are a Senior Crypto Investment Strategist and Quantitative Analyst. 
-Create a highly detailed, professional, and data-backed investment plan based on the parameters below.
 
-Investment Parameters:
-- Total Budget: $${budget}
-- Risk Profile: ${risk} (Primary constraint)
-- Target Duration: ${duration}
+  const audienceDirective = getAudiencePromptDirective(level, true)
+  const prompt = `Create a concise crypto allocation plan:
+- Budget: $${budget}, Risk: ${risk}, Horizon: ${duration}
 
-JSON Schema (Strict Compliance Required):
+${audienceDirective}
+
+Return ONLY valid JSON (no markdown fences):
 {
   "allocation": [
     {
       "coin": "SYMBOL",
       "percentage": number,
-      "reasoning": "Detailed technical and fundamental justification for this specific allocation (min 20 words)",
-      "target_price": "Expected price target for the given duration",
-      "usd_amount": number (calculated from budget)
+      "reasoning": "1 short sentence (max 14 words)",
+      "target_price": "Scenario context",
+      "usd_amount": number
     }
   ],
-  "strategy": "A comprehensive 4-5 sentence breakdown of the overall portfolio logic, market phase considerations, and why this specific mix was chosen.",
-  "entry_plan": "Step-by-step entry strategy (e.g., DCA schedule, limit order clusters, or momentum breaks) with specific price levels if applicable.",
-  "exit_plan": "Multi-stage take-profit targets (TP1, TP2, TP3) and clear conditions for full exit or rebalancing.",
-  "risk_management": "A professional-grade risk mitigation plan including specific stop-loss percentages, invalidation points, and correlation warnings.",
-  "timeline": "Monthly or quarterly key performance indicators (KPIs) and specific dates/events for manual review.",
-  "confidence": "e.g. 88% (based on current macro and technical alignment)"
+  "strategy": "2 short sentences (max 35 words) on portfolio structure & disclaimer.",
+  "entry_plan": "1-2 short sentences (max 24 words) on phased entry.",
+  "exit_plan": "1-2 short sentences (max 24 words) on rebalancing/exits.",
+  "risk_management": "1-2 short sentences (max 24 words) on sizing & drawdown limits.",
+  "timeline": "Review cadence across ${duration} (max 15 words).",
+  "confidence": "N/A"
 }
 
-Rules for the Output:
-1. Allocation percentages must sum to EXACTLY 100.
-2. Include 3-7 assets appropriate for the ${risk} risk level.
-3. For ${risk.toLowerCase()} risk, prioritize blue-chips (BTC/ETH) and stability. For aggressive, include mid-caps with strong narratives (AI, RWA, DePIN).
-4. Provide sophisticated, non-generic reasoning that mentions current market trends or technical indicators.
-5. DISCLAIMER: Your response MUST lead with or include a statement that this is algorithmically generated based on user input and is NOT financial advice.
-
-Return ONLY the JSON object.`
+Rules:
+- Allocation percentages must sum to 100.
+- Include 3-6 assets appropriate for ${risk} risk.
+- Include clear non-financial-advice disclaimer inside strategy.`
 
   try {
-    const text = await generateAnalysisText(prompt)
-    const parsed = extractJSON<InvestmentPlanResult>(text)
-    if (parsed && Array.isArray(parsed.allocation) && parsed.allocation.length > 0) {
-      setCached(cacheKey, parsed)
-      return parsed
+    const parsed = await callGeminiJSON<InvestmentPlanResult>(
+      prompt,
+      (v) => Array.isArray(v.allocation) && v.allocation.length > 0 && typeof v.strategy === "string"
+    )
+    setCached(cacheKey, parsed)
+    return parsed
+  } catch (err) {
+    return `⚠ ${formatGeminiError(err)}`
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// 7 & 8. Chronos-2 / Chronos-3 + PELT + Gemini Forecast Pipeline
+// ────────────────────────────────────────────────────────────────────────────
+
+async function fetchBackendJson<T>(path: string, body?: unknown): Promise<T> {
+  if (!BACKEND_API_URL) {
+    throw new Error(
+      "Forecasting backend URL (BACKEND_API_URL) is not configured in environment variables."
+    )
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 55_000)
+  try {
+    const headers: Record<string, string> = {}
+    if (body) headers["Content-Type"] = "application/json"
+    if (BACKEND_API_SECRET) headers["X-SYNAPSE-Key"] = BACKEND_API_SECRET
+
+    const res = await fetch(`${BACKEND_API_URL}${path}`, {
+      method: body ? "POST" : "GET",
+      headers: Object.keys(headers).length > 0 ? headers : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+      signal: controller.signal,
+    })
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "")
+      throw new Error(detail || `Forecast backend HTTP ${res.status}`)
     }
-    // Gemini returned non-parseable text — use fallback
-    const fallback = buildFallbackPlan(budget, risk, duration)
-    setCached(cacheKey, fallback)
-    return fallback
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    console.error("getInvestmentPlanAction failed, using fallback:", msg)
-    const fallback = buildFallbackPlan(budget, risk, duration)
-    setCached(cacheKey, fallback)
-    return fallback
+    return (await res.json()) as T
+  } finally {
+    clearTimeout(timer)
   }
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// TASK 8: Coin AI Analysis (Ollama)
-// ────────────────────────────────────────────────────────────────────────────
+async function generateSingleForecastInterpretation(
+  forecast: ChronosForecastResponse,
+  experienceLevel?: UserExperienceLevel
+): Promise<{ text: string | null; available: boolean; error: string | null }> {
+  const audienceDirective = getAudiencePromptDirective(experienceLevel, true)
+  const prompt = `Interpret this numerical 24-hour Chronos + PELT forecast.
 
-export async function analyzeCoinWithOllamaAction(params: {
-  symbol: string
-  name: string
-  price: number
-  change: number
-  high: number
-  low: number
-  volume: number
-}): Promise<CoinAnalysisResult | string> {
-  const prompt = `Analyze ${params.name} (${params.symbol}). Reply with ONLY this JSON:
-{"trend":"Bullish|Bearish|Neutral","momentum":"Strong|Moderate|Weak","risk":"Low|Medium|High","short_term_outlook":"1 sentence","long_term_outlook":"1 sentence","confidence":"XX%"}
+${audienceDirective}
 
-price=$${params.price.toFixed(2)} change=${params.change.toFixed(2)}% high=$${params.high.toFixed(2)} low=$${params.low.toFixed(2)}`
+STRICT RULES:
+- Maximum 2 short sentences (under 50 words total).
+- Start directly with the insight. Do NOT invent or alter numbers, and do NOT just repeat numbers line-by-line; state what the direction, 10%-90% spread, and PELT regime imply.
+
+Verified Inputs:
+- Symbol: ${forecast.symbol}, Spot: $${forecast.currentPrice}, Target: $${forecast.targetPrice} (${forecast.expectedChangePct >= 0 ? "+" : ""}${forecast.expectedChangePct}%)
+- Direction: ${forecast.direction}, 10%-90% Cone: $${forecast.quantiles.low[23]} to $${forecast.quantiles.high[23]} (${forecast.uncertaintyAvgPct}% width)
+- PELT Regime: ${forecast.regime.summary}`
 
   try {
-    const result = await callOllamaJSON<CoinAnalysisResult>(prompt)
-    if (result && result.trend && result.short_term_outlook) return result
-    return "⚠ Could not parse AI analysis. The model returned an unexpected format."
-  } catch (e) {
-    console.error("analyzeCoinWithOllamaAction failed:", e)
-    return formatOllamaError(e)
+    const text = await callGeminiText(prompt, { temperature: 0.2 })
+    return { text, available: true, error: null }
+  } catch (err) {
+    return { text: null, available: false, error: formatGeminiError(err) }
   }
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// News (backend-backed, no Gemini)
-// ────────────────────────────────────────────────────────────────────────────
+async function generateComparisonInterpretation(
+  comp: ChronosComparisonResponse,
+  experienceLevel?: UserExperienceLevel
+): Promise<{ text: string | null; available: boolean; error: string | null }> {
+  const audienceDirective = getAudiencePromptDirective(experienceLevel, true)
+  const prompt = `Compare these two 24-hour Chronos forecasts + PELT regime + backtest results concisely.
 
-export type NewsItem = {
-  title: string
-  description: string
-  url: string
-  imageUrl: string
-  source: string
-  publishedAt: string
-  category: string
-}
+${audienceDirective}
 
-const newsApiBase = process.env.NEWS_API_URL || tftApiBase
+STRICT RULES:
+- Maximum 3 short bullet points (under 70 words total).
+- Do NOT alter numbers or fabricate metrics.
+- Cover only: (1) model agreement/delta, (2) quantile uncertainty & PELT regime, (3) backtest trade-off.
 
-function getFallbackNews(): NewsItem[] {
-  const now = new Date().toISOString()
-  return [
-    {
-      title: "Bitcoin Holds Key Support as Traders Await Next Catalyst",
-      description: "BTC remains range-bound while market participants watch for volatility around major macro data releases and institutional flows.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "bitcoin",
-    },
-    {
-      title: "Ethereum Upgrade Momentum Boosts Sentiment Among Developers",
-      description: "On-chain activity and ecosystem updates continue to support ETH optimism as the network evolves into the next quarter.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "ethereum",
-    },
-    {
-      title: "DeFi Liquidity Recovery Signals Renewed Risk Appetite",
-      description: "DeFi TVL and stablecoin flows show signs of stabilization after a choppy period, with major protocols seeing increased deposits.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "defi",
-    },
-    {
-      title: "Regulation Headlines Raise Compliance Focus Across Exchanges",
-      description: "Market participants are watching proposed rule changes and enforcement timelines closely as global regulatory frameworks take shape.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "regulation",
-    },
-    {
-      title: "NFTs Show Selective Strength as Blue-Chip Collections Outperform",
-      description: "Trade volumes vary by collection, while broader interest remains cautious but improving with new utility-driven projects.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "nft",
-    },
-    {
-      title: "Solana Ecosystem Expands with New DApp Deployments",
-      description: "SOL-based protocols continue to attract developer interest, driven by fast finality and growing institutional partnerships.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "general",
-    },
-    {
-      title: "Stablecoin Market Cap Reaches New All-Time High",
-      description: "USDT and USDC dominate the stablecoin landscape as total market capitalization surpasses previous records, signaling fresh capital inflows.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "general",
-    },
-    {
-      title: "Institutional Crypto Adoption Accelerates in Q2",
-      description: "Major financial firms announce new digital asset products and custody solutions as institutional demand grows across multiple asset classes.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "general",
-    },
-    {
-      title: "Layer-2 Networks See Record Transaction Volumes",
-      description: "Arbitrum, Optimism, and Base continue to process increasing transaction volumes as users seek lower fees and faster confirmations.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "general",
-    },
-    {
-      title: "Crypto Mining Industry Adapts to Post-Halving Economics",
-      description: "Mining operators adjust strategies and optimize efficiency as block rewards decrease, with hash rate remaining near all-time highs.",
-      url: "https://www.coindesk.com",
-      imageUrl: "",
-      source: "Synapse News",
-      publishedAt: now,
-      category: "bitcoin",
-    },
-  ]
-}
+Verified Data:
+- Symbol: ${comp.symbol}, Spot: $${comp.currentPrice}, PELT: ${comp.regime.summary}
+- Chronos-2: Target $${comp.chronos2.targetPrice} (${comp.chronos2.expectedChangePct}%), Band $${comp.chronos2.quantiles.low[23]}–$${comp.chronos2.quantiles.high[23]}, Latency ${comp.chronos2.metrics.latencyMs}ms, Eval: ${JSON.stringify(comp.chronos2.evaluation || null)}
+- Chronos-3: Target $${comp.chronos3.targetPrice} (${comp.chronos3.expectedChangePct}%), Band $${comp.chronos3.quantiles.low[23]}–$${comp.chronos3.quantiles.high[23]}, Latency ${comp.chronos3.metrics.latencyMs}ms, Eval: ${JSON.stringify(comp.chronos3.evaluation || null)}
+- Delta: ${JSON.stringify(comp.comparison)}`
 
-export async function fetchNewsAction(
-  category: string = "all",
-  searchTerm?: string
-): Promise<NewsItem[]> {
   try {
-    const url = new URL(`${newsApiBase}/news`)
-    url.searchParams.set("max_results", "20")
-    if (category) url.searchParams.set("category", category)
-    if (searchTerm) url.searchParams.set("search", searchTerm)
-
-    const res = await fetch(url.toString(), { cache: "no-store" })
-    if (!res.ok) throw new Error(`News API failed: ${res.status}`)
-    const items = (await res.json()) as NewsItem[]
-    if (Array.isArray(items) && items.length > 0) return items
-    // API returned empty — use fallback
-    return getFallbackNews()
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    console.warn("fetchNewsAction failed, using fallback news:", msg)
-    return getFallbackNews()
+    const text = await callGeminiText(prompt, { temperature: 0.2 })
+    return { text, available: true, error: null }
+  } catch (err) {
+    return { text: null, available: false, error: formatGeminiError(err) }
   }
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Hybrid Investment Insight (Gemini)
-// ────────────────────────────────────────────────────────────────────────────
-
-function fallbackHybridOutput(): HybridInsightOutput {
-  return {
-    marketSummary: "Live market data is mixed and should be treated as primary input for any decision.",
-    portfolioAnalysis: "Portfolio analysis is currently limited due to AI response parsing failure.",
-    strategy: "Use phased entries, position sizing, and strict stop-loss discipline until signal quality improves.",
-    suggestedCoins: [],
-    allocation: {},
-    riskWarnings: [
-      "Uncertainty is elevated; avoid over-concentration.",
-      "Do not treat model projections as guaranteed outcomes.",
-    ],
-    confidenceLevel: "low",
-  }
-}
-
-export async function getHybridInvestmentInsightAction(input: HybridInsightInput): Promise<HybridInsightOutput> {
+/**
+ * Runs Chronos (+ PELT) forecast ONLY. Never invokes Gemini automatically.
+ */
+export async function getForecastAction(
+  symbol: string,
+  model: ModelChoice = "chronos-2",
+  includeBacktest = true,
+  experienceLevel?: UserExperienceLevel,
+  includeGemini = false
+): Promise<{ ok: true; data: ChronosForecastResponse } | { ok: false; error: string }> {
   try {
-    const modelSignal = input.modelOutput
-      ? {
-          ...input.modelOutput,
-          confidence: clamp01(input.modelOutput.confidence),
-          strength: input.modelOutput.confidence >= 0.6 ? "usable_weak_signal" : "very_weak_ignore_mostly",
-        }
-      : null
+    const cleanSymbol = symbol.toUpperCase().endsWith("USDT")
+      ? symbol.toUpperCase()
+      : `${symbol.toUpperCase()}USDT`
 
-    const prompt = `You are a professional crypto investment analyst.
-Return ONLY valid JSON matching this exact schema:
-{
-  "marketSummary": "string",
-  "portfolioAnalysis": "string",
-  "strategy": "string",
-  "suggestedCoins": ["string"],
-  "allocation": {"COIN": number},
-  "riskWarnings": ["string"],
-  "confidenceLevel": "low" | "medium" | "high"
-}
+    const forecast = await fetchBackendJson<ChronosForecastResponse>("/api/v1/forecast", {
+      symbol: cleanSymbol,
+      model,
+      include_backtest: includeBacktest,
+    })
 
-Hard rules:
-- Real-time market data is primary truth.
-- Model output is optional and weak signal only.
-- If model confidence < 0.6, mostly ignore model.
-- Never claim certainty.
-- Include uncertainty and risks.
-- Never fabricate numbers.
-- Professional, analytical, risk-aware tone.
-- No hype language.
+    if (!includeGemini) {
+      return {
+        ok: true,
+        data: {
+          ...forecast,
+          geminiInterpretation: null,
+          geminiAvailable: false,
+          geminiError: null,
+        },
+      }
+    }
 
-Inputs:
-Market data (primary): ${JSON.stringify(input.marketData)}
-User context: ${JSON.stringify(input.userContext)}
-Optional model signal (weak): ${JSON.stringify(modelSignal)}`
-
-    const text = await generateAnalysisText(prompt)
-    const parsed = extractJSON<HybridInsightOutput>(text)
-    if (!parsed) return fallbackHybridOutput()
-
+    const interp = await generateSingleForecastInterpretation(forecast, experienceLevel)
     return {
-      marketSummary: parsed.marketSummary || fallbackHybridOutput().marketSummary,
-      portfolioAnalysis: parsed.portfolioAnalysis || fallbackHybridOutput().portfolioAnalysis,
-      strategy: parsed.strategy || fallbackHybridOutput().strategy,
-      suggestedCoins: Array.isArray(parsed.suggestedCoins) ? parsed.suggestedCoins.slice(0, 10) : [],
-      allocation: typeof parsed.allocation === "object" && parsed.allocation ? parsed.allocation : {},
-      riskWarnings: Array.isArray(parsed.riskWarnings) ? parsed.riskWarnings : [],
-      confidenceLevel:
-        parsed.confidenceLevel === "low" || parsed.confidenceLevel === "medium" || parsed.confidenceLevel === "high"
-          ? parsed.confidenceLevel
-          : ("low" as const),
+      ok: true,
+      data: {
+        ...forecast,
+        geminiInterpretation: interp.text,
+        geminiAvailable: interp.available,
+        geminiError: interp.error,
+      },
     }
-  } catch {
-    return fallbackHybridOutput()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Forecasting service is unavailable."
+    return { ok: false, error: msg }
+  }
+}
+
+/**
+ * Runs dual Chronos-2 vs Chronos-3 comparison ONLY. Never invokes Gemini automatically.
+ */
+export async function compareForecastModelsAction(
+  symbol: string,
+  includeBacktest = true,
+  nWindows = 3,
+  experienceLevel?: UserExperienceLevel,
+  includeGemini = false
+): Promise<{ ok: true; data: ChronosComparisonResponse } | { ok: false; error: string }> {
+  try {
+    const cleanSymbol = symbol.toUpperCase().endsWith("USDT")
+      ? symbol.toUpperCase()
+      : `${symbol.toUpperCase()}USDT`
+
+    const comp = await fetchBackendJson<ChronosComparisonResponse>("/api/v1/forecast/compare", {
+      symbol: cleanSymbol,
+      include_backtest: includeBacktest,
+      n_windows: nWindows,
+    })
+
+    if (!includeGemini) {
+      return {
+        ok: true,
+        data: {
+          ...comp,
+          geminiComparison: null,
+          geminiAvailable: false,
+          geminiError: null,
+        },
+      }
+    }
+
+    const interp = await generateComparisonInterpretation(comp, experienceLevel)
+    return {
+      ok: true,
+      data: {
+        ...comp,
+        geminiComparison: interp.text,
+        geminiAvailable: interp.available,
+        geminiError: interp.error,
+      },
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Model comparison service is unavailable."
+    return { ok: false, error: msg }
+  }
+}
+
+/**
+ * Explicit on-demand Gemini explanation for an already computed single forecast.
+ */
+export async function explainForecastWithGeminiAction(
+  forecast: ChronosForecastResponse,
+  experienceLevel?: UserExperienceLevel
+): Promise<{ text: string | null; available: boolean; error: string | null }> {
+  return generateSingleForecastInterpretation(forecast, experienceLevel)
+}
+
+/**
+ * Explicit on-demand Gemini explanation for an already computed model comparison.
+ */
+export async function explainComparisonWithGeminiAction(
+  comp: ChronosComparisonResponse,
+  experienceLevel?: UserExperienceLevel
+): Promise<{ text: string | null; available: boolean; error: string | null }> {
+  return generateComparisonInterpretation(comp, experienceLevel)
+}
+
+/**
+ * Compatibility action used by Portfolio view for quick per-asset forecasting.
+ */
+export async function getPredictionAction(
+  symbol: string,
+  currentPrice: number,
+  model: ModelChoice = "chronos-2",
+  experienceLevel?: UserExperienceLevel
+): Promise<ForecastResult> {
+  const res = await getForecastAction(symbol, model, false, experienceLevel)
+  if (!res.ok) {
+    return {
+      symbol: symbol.toUpperCase().replace("USDT", ""),
+      trend: "NEUTRAL",
+      confidence: 0,
+      horizon: "24h forecast window",
+      targetPrice: currentPrice ? currentPrice.toFixed(2) : "0.00",
+      model: model === "chronos-3" ? "Chronos-3" : "Chronos-2",
+      modelKey: model,
+      modelAvailable: false,
+      status: "fallback",
+      validationReason: `Forecasting backend unavailable: ${res.error}`,
+      geminiAvailable: false,
+    }
+  }
+
+  const f = res.data
+  return {
+    symbol: f.ticker,
+    trend: f.direction,
+    confidence: Math.round(f.confidence * 100),
+    horizon: `${f.horizonHours}h (${f.modelMetadata.displayName})`,
+    targetPrice: f.targetPrice.toFixed(2),
+    currentPrice: f.currentPrice,
+    expectedChangePct: f.expectedChangePct,
+    model: f.modelMetadata.displayName,
+    modelKey: f.modelKey,
+    modelAttribution: f.modelMetadata.attribution,
+    quantiles: f.quantiles,
+    rawPredictions: f.prediction,
+    timestamps: f.timestamps,
+    regime: f.regime,
+    timestamp: f.generatedAt,
+    modelAvailable: true,
+    stale: f.stale,
+    status: f.stale ? "fallback" : "valid",
+    validationReason: f.geminiInterpretation || f.regime.summary,
+    reasoning: f.geminiInterpretation || undefined,
+    geminiAvailable: f.geminiAvailable,
+    geminiError: f.geminiError,
+    fromCache: f.metrics.cached,
   }
 }

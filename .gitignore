@@ -78,3 +78,6 @@ tmp/
 temp/
 .DS_Store
 Thumbs.db
+
+# Chronos HuggingFace cache
+models/chronos_cache/

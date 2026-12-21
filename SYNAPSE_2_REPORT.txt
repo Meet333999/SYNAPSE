@@ -1,0 +1,225 @@
+================================================================================
+SYNAPSE 2.0 — COMPLETE TRANSFORMATION & IMPLEMENTATION REPORT
+================================================================================
+
+Project: SYNAPSE 2.0
+Description: A multimodal AI-powered cryptocurrency forecasting and market
+intelligence platform integrating pretrained time-series foundation models
+(Amazon Chronos-2 and Chronos-3), PELT market regime detection, live Binance
+cryptocurrency data, Firebase Auth/Firestore, and centralized Gemini analysis.
+
+Git Checkpoint (pre-2.0): tag "synapse-1.0-checkpoint" (commit bcec3e1)
+
+--------------------------------------------------------------------------------
+1. FORECASTING ENGINE — CHRONOS-2 + CHRONOS-3 + PELT + BACKTESTING
+--------------------------------------------------------------------------------
+
+Replaced the legacy TFT service (backend/fastapi_tft removed) with a modular
+FastAPI service in backend/app/:
+
+- backend/app/main.py
+    * GET  /health
+    * GET  /api/v1/models
+    * GET  /api/v1/market/status
+    * GET  /api/v1/market/tickers
+    * GET  /api/v1/market/pairs
+    * GET  /api/v1/market/klines/{symbol}
+    * WS   /ws/market
+    * POST /api/v1/forecast
+    * POST /api/v1/forecast/compare
+    * POST /api/v1/evaluate
+    * POST /predict  (backward-compatible legacy adapter)
+
+- backend/app/services/chronos_service.py
+    * Dual pretrained model support:
+        1. Chronos-2: amazon/chronos-2 (~120M params, 2nd Gen Encoder-only Transformer)
+        2. Chronos-3: amazon/chronos-3-tiny (~25M params, configurable via CHRONOS3_MODEL_ID)
+    * Model attribution: Both models are explicitly documented as pretrained
+      Amazon foundation models; SYNAPSE 2.0 contributes data ingestion, adapters,
+      PELT regime detection, backtesting, visualization, and Gemini interpretation.
+    * Forecasting contract:
+        - Input: 168 hourly Binance OHLCV observations (open, high, low, close, volume)
+        - Horizon: 24 hourly steps ahead
+        - Quantiles: 10% (low), 50% (median), 90% (high)
+    * Performance & resilience:
+        - Lazy model loading with thread-safe lock
+        - Local weight caching in CHRONOS_CACHE_DIR (models/chronos_cache)
+        - Memory-bounded eviction (CHRONOS_MAX_LOADED_MODELS=1 + gc.collect())
+        - Forecast TTL cache (FORECAST_CACHE_TTL_SECONDS=900)
+        - Disk-backed stale forecast fallback (stale: true + original timestamp)
+
+- backend/app/services/pelt_service.py
+    * Uses ruptures.Pelt(model="rbf") on standardized hourly log returns.
+    * Outputs structural changepoints, regime label (bull / bear / neutral),
+      regime duration in hours, segment return %, 24h realized volatility %,
+      and human-readable summary.
+
+- backend/app/services/evaluation_service.py
+    * Strict walk-forward / rolling-origin backtesting on identical Binance 1h
+      candles (zero future-data leakage).
+    * Computes MAE, RMSE, MAPE (zero-guarded), Quantile / Pinball Loss,
+      Weighted Quantile Loss (wQL), Directional Accuracy %, 80% Interval
+      Coverage %, and average inference latency.
+
+- backend/app/services/market_data.py
+    * Maintains a single shared Binance WebSocket connection for live tickers,
+      exponential backoff reconnection, TTL-cached historical klines, and
+      broadcasts updates to clients connected to /ws/market.
+    * Decoupled from Chronos inference (live price ticks never trigger continuous
+      model inference).
+
+MEASURED LOCAL CPU BENCHMARK (torch 2.16.0, chronos-forecasting 3.0.0,
+168h context -> 24h horizon, 3 rolling-origin windows):
+
+  BTCUSDT | Chronos-2: Load 1710ms | Latency 115.9ms | RSS 895.7MB
+            MAE $929.25 | RMSE $1127.81 | MAPE 2.02% | wQL 0.01258 | Cov 48.6%
+  BTCUSDT | Chronos-3: Load 747ms  | Latency 137.0ms | RSS 561.2MB
+            MAE $881.79 | RMSE $1062.28 | MAPE 1.91% | wQL 0.01092 | Cov 65.3%
+
+  ETHUSDT | Chronos-2: Load 1356ms | Latency 98.1ms  | RSS 1017.6MB
+            MAE $40.71  | RMSE $48.56   | MAPE 2.66% | wQL 0.01956 | Cov 36.1%
+  ETHUSDT | Chronos-3: Load 770ms  | Latency 138.8ms | RSS 592.4MB
+            MAE $38.70  | RMSE $46.93   | MAPE 2.53% | wQL 0.01506 | Dir 66.7%
+
+  SOLUSDT | Chronos-2: Load 1473ms | Latency 116.3ms | RSS 1049.1MB
+            MAE $1.47   | RMSE $1.81    | MAPE 2.49% | wQL 0.01777 | Cov 40.3%
+  SOLUSDT | Chronos-3: Load 755ms  | Latency 131.8ms | RSS 606.2MB
+            MAE $1.47   | RMSE $1.85    | MAPE 2.49% | wQL 0.01565 | Dir 66.7%
+
+--------------------------------------------------------------------------------
+2. CENTRALIZED GEMINI INTEGRATION & FORECAST PIPELINE
+--------------------------------------------------------------------------------
+
+- Removed:
+    * GEMINI_API_KEY_1 and GEMINI_API_KEY_2 multi-key rotation
+    * src/services/ollama.ts and all Ollama fallbacks
+    * src/services/tft-pelt.ts (mock stub)
+    * src/services/firebase.ts (unused duplicate)
+    * fix_styles.js
+
+- Added centralized server-side service: src/services/gemini.ts
+    * Reads ONLY GEMINI_API_KEY and GEMINI_MODEL (default: gemini-2.5-flash).
+    * Request timeout handling (30s), rate-limit (429) & invalid key
+      classification, JSON extraction & schema validation, 10-min TTL cache,
+      and explicit error messages (never fabricates AI text on failure).
+
+- Connected all 8 AI features in src/app/actions.ts:
+    1. AI Chatbot (/chat)
+    2. Portfolio Risk Analysis (/portfolio)
+    3. Coin Analysis (/markets/[symbol])
+    4. Coin Comparison (/compare)
+    5. Investment Planner (/portfolio)
+    6. Watchlist Analysis (/ and /watchlist)
+    7. Single-Model Forecast Interpretation (/forecast)
+    8. Dual-Model Comparison Interpretation (/forecast)
+
+  Gemini receives actual Chronos numerical predictions + PELT regime data and
+  is strictly constrained never to alter or invent numerical price targets.
+
+--------------------------------------------------------------------------------
+3. INDEPENDENT STATIC NEWS SECTION
+--------------------------------------------------------------------------------
+
+- Removed backend/services/news_service.py (CryptoCompare, CoinGecko, NewsAPI)
+  and all Gemini/Ollama/external API usage in News.
+- Created local structured demonstration dataset: src/data/news.ts
+    * Categories: Bitcoin, Ethereum, Altcoins, DeFi, Regulation, Blockchain,
+      Market Analysis.
+    * Includes featured story, summaries, multi-paragraph content, author info,
+      publication timestamps, reading time, tags, and explicit demo disclosure.
+- Pages:
+    * /news (src/app/news/page.tsx): Demo disclosure banner, featured story,
+      category filters, search bar, and responsive article cards.
+    * /news/[slug] (src/app/news/[slug]/page.tsx): Full article view + related
+      briefings.
+
+--------------------------------------------------------------------------------
+4. COMPLETE UI/UX REDESIGN & FEATURE COMPLETION
+--------------------------------------------------------------------------------
+
+- Design System (src/app/globals.css, src/app/layout.tsx):
+    * Inspired by Talmo Studio: warm stone light mode & matte obsidian/charcoal
+      dark mode, inverted high-contrast hero cards, 1px hairline borders,
+      Urbanist + JetBrains Mono tabular typography, zero neon clutter.
+    * Collapsible desktop sidebar (src/components/sidebar.tsx) with organized
+      sections: OVERVIEW, MARKETS, ANALYTICS, INTELLIGENCE, SYSTEM.
+    * Sticky header (src/components/header.tsx) with live WS status chip,
+      Cmd/Ctrl+K command palette, theme switcher, notification bell + toasts,
+      and account menu.
+    * Mobile drawer + floating bottom quick dock (src/components/app-shell.tsx).
+
+- Resilient Live Stream (src/context/MarketDataContext.tsx):
+    * Connects to FastAPI /ws/market, automatically falls back to direct Binance
+      WebSocket, and caches last-known tickers in localStorage.
+
+- Pages & Fixes:
+    * /forecast (src/app/forecast/page.tsx): Chronos-2 / Chronos-3 selector,
+      Compare Models mode, historical + 24h quantile cone chart, PELT regime,
+      rolling-origin backtest table, Gemini interpretation, and attribution.
+    * / (src/app/page.tsx): Replaced hardcoded fake market KPIs with real
+      computed live Binance spot metrics, portfolio valuation, Chronos-2 + PELT
+      summary, multi-timeframe klines chart, Fear & Greed, Price Alerts, and
+      Firestore Watchlist.
+    * /watchlist (src/app/watchlist/page.tsx): Dedicated watchlist management +
+      Gemini insight.
+    * /markets (src/app/markets/page.tsx): Search, All/Gainers/Losers/Favorites
+      filters, sorting, live miniTicker WS, ?highlight= support.
+    * /markets/[symbol] (src/app/markets/[symbol]/page.tsx): Live ticker, range
+      bar, historical chart, Chronos-2 snapshot, Gemini Coin Analysis.
+    * /portfolio (src/app/portfolio/page.tsx): Firestore CRUD, P&L, donut chart,
+      CSV/PDF export, Chronos-2/3 per-asset predictions, concentration alerts,
+      Gemini Review & Investment Planner.
+    * /compare (src/app/compare/page.tsx): Fixed Recharts <Cell> bug, added 7D
+      normalized return curves, Chronos-2 forecast comparison, Gemini compare.
+    * /chat (src/app/chat/page.tsx): Centralized Gemini markdown assistant.
+    * /notifications (src/app/notifications/page.tsx): Alert feed + PriceAlerts.
+    * /settings (src/app/settings/page.tsx): Real Firebase updateProfile +
+      Firestore settings persistence + real /api/2fa/status check & disable.
+    * /landing (src/app/landing/page.tsx) & Auth (/auth/login, /auth/register,
+      plus newly added /auth/forgot-password).
+
+--------------------------------------------------------------------------------
+5. ENVIRONMENT CONFIGURATION & DEPLOYMENT FILES
+--------------------------------------------------------------------------------
+
+- .env.example: Documented template grouped by Firebase, Gemini, SMTP, Backend,
+  and Chronos settings (no secrets included).
+- .env.local: Preserved existing Firebase & Gmail SMTP credentials; removed
+  GEMINI_API_KEY_1, GEMINI_API_KEY_2, OLLAMA_*; added GEMINI_API_KEY=,
+  GEMINI_MODEL=gemini-2.5-flash, BACKEND_API_URL, NEXT_PUBLIC_BACKEND_URL,
+  CORS_ORIGINS, and CHRONOS_* settings.
+- DEPLOYMENT.md & backend/Dockerfile: Deployment guide for Vercel Hobby
+  (frontend) + >=2GB RAM Python host (e.g. HuggingFace Spaces Free 16GB Docker
+  Space, since 512MB RAM hosts will OOM-kill Chronos-2), plus Firebase
+  Authorized Domains checklist.
+- README.md: Updated with SYNAPSE 2.0 architecture, attribution, and benchmarks.
+
+--------------------------------------------------------------------------------
+6. VERIFICATION RESULTS (RUN AFTER FINAL EDITS)
+--------------------------------------------------------------------------------
+
+- npm run lint: PASSED (0 errors; 3 @next/next/no-img-element avatar warnings).
+- npm run build: PASSED (Next.js 16.2.0 Turbopack + TypeScript, 20 routes).
+- backend\.venv\Scripts\python.exe -m pytest backend/tests/ -v:
+    PASSED 6/6 tests in 29.81s:
+      * test_health_and_models_endpoints
+      * test_forecast_and_compare_api_endpoints
+      * test_pelt_regime_detection_synthetic
+      * test_chronos2_and_chronos3_live_inference_and_backtest[BTCUSDT]
+      * test_chronos2_and_chronos3_live_inference_and_backtest[ETHUSDT]
+      * test_chronos2_and_chronos3_live_inference_and_backtest[SOLUSDT]
+
+--------------------------------------------------------------------------------
+7. REMAINING LIMITATIONS & NEXT STEPS
+--------------------------------------------------------------------------------
+
+1. Add your GEMINI_API_KEY in .env.local (from Google AI Studio) to enable live
+   Gemini text/JSON responses; numerical Chronos forecasts work independently.
+2. FastAPI backend requires >1 GB RAM for Chronos-2 (avoid 512 MB free tiers;
+   use HuggingFace Spaces 16 GB free tier or keep CHRONOS_MAX_LOADED_MODELS=1).
+3. 2FA OTP store in /api/2fa/send-otp uses an in-memory Node Map (for multi-
+   instance serverless production, migrate otpStore to Firestore/Redis TTL).
+4. Interactive browser E2E testing of Firebase Auth/2FA and Gemini responses
+   requires starting both servers (uvicorn backend.app.main:app --port 8000 and
+   npm run dev) with GEMINI_API_KEY configured.
+================================================================================

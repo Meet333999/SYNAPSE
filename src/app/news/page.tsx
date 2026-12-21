@@ -1,142 +1,191 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { ExternalLink, RefreshCw, Newspaper, Clock, Globe, Loader2, AlertCircle } from "lucide-react"
-import { fetchNewsAction, NewsItem } from "@/app/actions"
+import { useState, useMemo } from "react"
+import Link from "next/link"
+import { Search, Clock, ArrowRight, Newspaper, Info } from "lucide-react"
+import {
+  NEWS_CATEGORIES,
+  getFeaturedNews,
+  filterNewsArticles,
+  type NewsArticle,
+} from "@/data/news"
+import { cn } from "@/lib/utils"
 
-function CategoryBadge({ cat }: { cat: string }) {
-  return <span className="px-2 py-0.5 rounded-full text-xs bg-blue-500/10 text-blue-400 border border-blue-500/20">{cat}</span>
+function formatPublished(iso: string) {
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  })
+}
+
+const ACCENT_MAP: Record<NewsArticle["accentTone"], string> = {
+  amber: "from-amber-500/15 to-transparent border-amber-500/25",
+  blue: "from-blue-500/15 to-transparent border-blue-500/25",
+  emerald: "from-emerald-500/15 to-transparent border-emerald-500/25",
+  violet: "from-violet-500/15 to-transparent border-violet-500/25",
+  slate: "from-slate-500/15 to-transparent border-border",
 }
 
 export default function NewsPage() {
-  const [news, setNews] = useState<NewsItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  const [category, setCategory] = useState<string>("All")
+  const [search, setSearch] = useState("")
 
-  const timeLabel = (publishedAt: string) => {
-    try {
-      const d = new Date(publishedAt)
-      if (Number.isNaN(d.getTime())) return publishedAt
-      return d.toLocaleString()
-    } catch {
-      return publishedAt
-    }
-  }
-
-  const loadNews = async (isRefresh: boolean) => {
-    try {
-      const items = await fetchNewsAction()
-      setNews(items)
-    } catch {
-      setNews([])
-    } finally {
-      if (isRefresh) {
-        setRefreshing(false)
-      } else {
-        setLoading(false)
-      }
-    }
-  }
-
-  useEffect(() => {
-    loadNews(false)
-  }, [])
-
-  const handleRefresh = async () => {
-    setRefreshing(true)
-    await loadNews(true)
-  }
-
-  const featured = news[0]
-  const rest = news.slice(1)
+  const featured = useMemo(() => getFeaturedNews(), [])
+  const filtered = useMemo(() => filterNewsArticles(category, search), [category, search])
+  const feed = filtered.filter((a) => (category === "All" && !search.trim() ? a.slug !== featured.slug : true))
 
   return (
     <div className="space-y-6">
-      {/* Header actions */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Newspaper className="h-5 w-5 text-blue-400" />
-          <span className="text-sm text-muted-foreground">
-            Live news · {loading ? "Loading..." : `${news.length} articles`}
+      {/* Sample Dataset Disclosure */}
+      <div className="surface-card px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <Info className="h-4 w-4 text-foreground shrink-0" />
+          <span>
+            <strong className="text-foreground">Sample Demonstration Dataset:</strong> Curated offline editorial briefings for interface demonstration — not live external news feeds.
           </span>
         </div>
-        <button onClick={handleRefresh} disabled={refreshing} className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs border border-border hover:bg-secondary/80 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50">
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
+        <span className="font-mono text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-secondary text-muted-foreground">
+          Offline · Demo Content
+        </span>
       </div>
 
-
-      {/* Loading state */}
-      {loading && (
-        <div className="flex flex-col items-center justify-center py-16 gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-blue-400" />
-          <span className="text-sm text-muted-foreground">Fetching latest crypto news…</span>
-        </div>
-      )}
-
-      {/* Empty state (should rarely happen now with fallback) */}
-      {!loading && news.length === 0 && (
-        <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
-          <Newspaper className="h-10 w-10 opacity-40" />
-          <p className="text-sm">No news articles available right now.</p>
-          <button onClick={handleRefresh} className="text-xs text-blue-400 hover:text-blue-300 transition-colors">Try refreshing</button>
-        </div>
-      )}
-
-      {/* Featured */}
-      {!loading && featured && (
-        <div className="rounded-2xl border border-blue-500/30 overflow-hidden relative bg-blue-500/5 dark:bg-blue-900/10">
-          <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-blue-600 to-purple-600" />
-          <div className="p-6 md:p-8">
-            <div className="flex items-center gap-2 mb-4">
-              <span className="text-xs font-bold text-blue-400 border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 rounded-full">FEATURED STORY</span>
-              <CategoryBadge cat={featured.category} />
-            </div>
-            <h2 className="text-xl md:text-2xl font-bold text-foreground leading-tight mb-3">
-              {featured.title}
-            </h2>
-            {featured.description && (
-              <p className="text-sm text-muted-foreground mb-4 leading-relaxed max-w-3xl">
-                {featured.description}
-              </p>
-            )}
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1"><Globe className="h-3 w-3" />{featured.source}</span>
-              <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{timeLabel(featured.publishedAt)}</span>
-            </div>
-            <a href={featured.url} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1.5 text-sm text-blue-400 hover:text-blue-300 transition-colors font-medium">
-              Read full article <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+      {/* Search & Category Filters */}
+      <div className="surface-card p-4 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search articles, topics, tags, or authors…"
+              className="w-full h-10 pl-10 pr-4 rounded-xl bg-secondary border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            />
           </div>
+          <p className="text-xs font-mono text-muted-foreground">
+            {filtered.length} {filtered.length === 1 ? "article" : "articles"}
+          </p>
         </div>
-      )}
 
-      {/* News List */}
-      {!loading && rest.length > 0 && (
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Latest News</h3>
-          {rest.map((item) => (
-            <div key={item.url + item.title} className="rounded-2xl border border-border/60 p-5 hover:border-border transition-colors group bg-card">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1 space-y-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <CategoryBadge cat={item.category} />
-                  </div>
-                  <h3 className="font-semibold text-foreground group-hover:text-blue-300 transition-colors leading-snug">{item.title}</h3>
-                  {item.description && (
-                    <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">{item.description}</p>
-                  )}
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1"><Globe className="h-3 w-3" />{item.source}</span>
-                    <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{timeLabel(item.publishedAt)}</span>
-                  </div>
-                </div>
-                <a href={item.url} target="_blank" rel="noopener noreferrer" className="shrink-0 p-2 rounded-lg text-muted-foreground hover:text-blue-400 hover:bg-blue-500/10 transition-colors">
-                  <ExternalLink className="h-4 w-4" />
-                </a>
+        <div className="flex flex-wrap gap-1.5">
+          {NEWS_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              onClick={() => setCategory(cat)}
+              className={cn(
+                "px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors border",
+                category === cat
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-secondary/50 text-muted-foreground border-border hover:text-foreground"
+              )}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Featured Story (shown on default All + empty search) */}
+      {category === "All" && !search.trim() && (
+        <Link
+          href={`/news/${featured.slug}`}
+          className={cn(
+            "block surface-hero p-6 md:p-8 hover:opacity-95 transition-opacity"
+          )}
+        >
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            <span className="text-[10px] font-mono font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-white/15">
+              Featured Brief
+            </span>
+            <span className="text-[10px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/10">
+              {featured.category}
+            </span>
+            <span className="text-[10px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-white/20">
+              Sample Content
+            </span>
+          </div>
+
+          <h2 className="text-xl md:text-3xl font-bold tracking-tight leading-snug max-w-3xl">
+            {featured.title}
+          </h2>
+          <p className="text-sm opacity-80 mt-3 max-w-3xl leading-relaxed">
+            {featured.summary}
+          </p>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 mt-6 pt-5 border-t border-white/15 text-xs">
+            <div className="flex items-center gap-3">
+              <div className="h-8 w-8 rounded-full bg-white/15 flex items-center justify-center font-bold text-[11px]">
+                {featured.author.initials}
+              </div>
+              <div>
+                <p className="font-semibold">{featured.author.name}</p>
+                <p className="text-[11px] opacity-70">{featured.author.role}</p>
               </div>
             </div>
+            <div className="flex items-center gap-4 font-mono text-[11px] opacity-80">
+              <span>{formatPublished(featured.publishedAt)}</span>
+              <span className="flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5" /> {featured.readingTimeMinutes} min read
+              </span>
+              <span className="inline-flex items-center gap-1 font-sans font-semibold opacity-100">
+                Read Brief <ArrowRight className="h-3.5 w-3.5" />
+              </span>
+            </div>
+          </div>
+        </Link>
+      )}
+
+      {/* Article Grid */}
+      {feed.length === 0 ? (
+        <div className="surface-card p-14 text-center space-y-2">
+          <Newspaper className="h-7 w-7 mx-auto text-muted-foreground/60" />
+          <p className="text-sm font-semibold">No matching articles</p>
+          <p className="text-xs text-muted-foreground">Try clearing your search or selecting All categories.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {feed.map((article) => (
+            <Link
+              key={article.slug}
+              href={`/news/${article.slug}`}
+              className="surface-card surface-card-interactive flex flex-col justify-between overflow-hidden"
+            >
+              <div>
+                <div className={cn("h-20 px-5 py-3 bg-gradient-to-br border-b flex items-center justify-between", ACCENT_MAP[article.accentTone])}>
+                  <span className="text-[11px] font-mono font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-card/90 border border-border text-foreground">
+                    {article.category}
+                  </span>
+                  <span className="text-[10px] font-mono text-muted-foreground">
+                    DEMO BRIEF
+                  </span>
+                </div>
+
+                <div className="p-5 space-y-2.5">
+                  <h3 className="font-bold text-base leading-snug text-foreground line-clamp-2">
+                    {article.title}
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">
+                    {article.summary}
+                  </p>
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-border/70 flex items-center justify-between text-[11px] text-muted-foreground">
+                <div className="flex items-center gap-2">
+                  <span className="h-6 w-6 rounded-full bg-secondary flex items-center justify-center text-[10px] font-bold text-foreground">
+                    {article.author.initials}
+                  </span>
+                  <span className="font-medium text-foreground truncate max-w-[110px]">
+                    {article.author.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 font-mono">
+                  <span>{formatPublished(article.publishedAt)}</span>
+                  <span>· {article.readingTimeMinutes}m</span>
+                </div>
+              </div>
+            </Link>
           ))}
         </div>
       )}

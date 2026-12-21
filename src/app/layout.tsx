@@ -1,48 +1,56 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
-import { ThemeProvider } from "@/components/theme-provider";
-import { AuthProvider } from "@/context/AuthContext";
-import { AuthGuard } from "@/components/auth-guard";
-import { AppShell } from "@/components/app-shell";
+import type { Metadata } from "next"
+import { Geist, Inter } from "next/font/google"
+import "./globals.css"
+import { ThemeProvider } from "@/components/theme-provider"
+import { AuthProvider } from "@/context/AuthContext"
+import { MarketDataProvider } from "@/context/MarketDataContext"
+import { AuthGuard } from "@/components/auth-guard"
+import { AppShell } from "@/components/app-shell"
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const geist = Geist({
+  variable: "--font-geist",
   subsets: ["latin"],
-});
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+})
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
-});
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+})
 
 export const metadata: Metadata = {
-  title: "SYNAPSE — Crypto Intelligence Platform",
-  description: "AI-powered crypto portfolio management, market intelligence and predictions",
-  keywords: "crypto, bitcoin, portfolio, AI, trading, blockchain",
-};
+  title: "SYNAPSE 2.0 — Multimodal Crypto Forecasting & Intelligence",
+  description:
+    "Multimodal AI-powered cryptocurrency forecasting and market intelligence integrating Amazon Chronos-2 & Chronos-3, PELT regime detection, live Binance data, and Gemini analysis.",
+  keywords: "crypto, bitcoin, chronos-2, chronos-3, forecasting, portfolio, AI, market intelligence",
+}
 
 export default function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode;
+  children: React.ReactNode
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+      <body className={`${geist.variable} ${inter.variable} antialiased`}>
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"
-          enableSystem={false}
+          enableSystem={true}
           disableTransitionOnChange
         >
           <AuthProvider>
-            <AuthGuard>
-              <AppShell>{children}</AppShell>
-            </AuthGuard>
+            <MarketDataProvider>
+              <AuthGuard>
+                <AppShell>{children}</AppShell>
+              </AuthGuard>
+            </MarketDataProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>
     </html>
-  );
+  )
 }
