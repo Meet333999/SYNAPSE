@@ -3,6 +3,8 @@
 **SYNAPSE 2.0** is a full-stack cryptocurrency forecasting and market intelligence platform integrating pretrained time-series foundation models (**Amazon Chronos-2** and **Amazon Chronos-3**), **PELT** structural changepoint regime detection, live **Binance** WebSocket market telemetry, **Firebase** authentication & Firestore persistence, and centralized **Gemini** AI interpretation.
 
 ---
+## 2 minute Demo Video
+https://drive.google.com/file/d/1nqa69XSCPixKEGJ5ye1AZHdi6XSu_x6e/view?usp=sharing
 
 ## Core Architecture & Pipeline
 
