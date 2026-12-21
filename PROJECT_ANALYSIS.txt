@@ -1,0 +1,251 @@
+================================================================================
+SYNAPSE — FULL PROJECT ANALYSIS
+================================================================================
+
+SYNAPSE is a full-stack crypto intelligence dashboard built with:
+- Frontend / Server Layer: Next.js 16 (App Router), React 19, TailwindCSS 4, Recharts
+- Auth & Database: Firebase Auth (Email/Password + Google OAuth) & Cloud Firestore
+- Market Data: Binance Public REST & WebSocket APIs + alternative.me Fear & Greed
+- AI / LLM Layer: Google Gemini API (with key & model rotation) + local Ollama (llama3.1:8b)
+- ML / News Backend: Python FastAPI (PyTorch Forecasting TFT + multi-source news aggregator)
+- 2FA Email: Nodemailer (Gmail SMTP) with HMAC-SHA256 OTPs in an in-memory Map
+
+--------------------------------------------------------------------------------
+1. HIGH-LEVEL ARCHITECTURE & DATA FLOW
+--------------------------------------------------------------------------------
+
+Browser (React 19 + Recharts + TailwindCSS 4)
+  |-- Direct Live Data  --> Binance WebSocket (wss://stream.binance.com:9443)
+  |                         Binance REST (exchangeInfo, klines, ticker/24hr, ticker/price)
+  |                         alternative.me Fear & Greed Index
+  |-- Auth & Persistence -> Firebase Auth (Email/Password + Google OAuth)
+  |                         Firestore: users/{uid}/{portfolio, watchlist, alerts, notifications}
+  |-- API Routes (/api) --> Next.js Route Handlers (2FA Email OTP via Nodemailer)
+  |-- Server Actions    --> src/app/actions.ts
+                              |-- Gemini API (2-key x 3-model rotation + 10-min in-memory cache)
+                              |-- Local Ollama (http://localhost:11434, llama3.1:8b, 5-min cache)
+                              |-- Daily Disk Cache (.next/cache/ai/*.json, IST date-keyed)
+                              |-- FastAPI Backend (TFT_API_URL, default http://127.0.0.1:8000)
+                                    |-- POST /predict (PyTorch Forecasting TFT, 12MB .ckpt)
+                                    |-- GET  /news    (CryptoCompare -> CoinGecko -> NewsAPI -> Static)
+                                    |-- GET  /health
+
+Global App Shell (src/app/layout.tsx):
+Wraps all routes in:
+  ThemeProvider (next-themes, dark default)
+    -> AuthProvider (src/context/AuthContext.tsx)
+      -> AuthGuard (src/components/auth-guard.tsx)
+        -> AppShell (src/components/app-shell.tsx: fixed Sidebar + sticky Header)
+
+Header includes Cmd/Ctrl+K coin search overlay, theme toggle, notification bell,
+and toast notifications. Routes /auth/* and /landing bypass the Sidebar/Header.
+
+--------------------------------------------------------------------------------
+2. ALL PAGES & FEATURES
+--------------------------------------------------------------------------------
+
+/landing (src/app/landing/page.tsx)
+  - Public marketing page with live BTC miniTicker WebSocket badge.
+  - Feature cards, stats row, security overview, Sign In / Get Started CTAs.
+
+/auth/login (src/app/auth/login/page.tsx)
+  - Firebase Email/Password sign-in and Google OAuth popup.
+  - Links to /auth/forgot-password (route does not exist yet).
+
+/auth/register (src/app/auth/register/page.tsx)
+  - Two-step signup flow:
+      1. Creates Firebase user + Firestore user doc; sets sessionStorage
+         key "synapse_pending_2fa" = "true".
+      2. Sends 6-digit email OTP via POST /api/2fa/send-otp and verifies via
+         POST /api/2fa/verify-otp.
+  - Password strength meter and 60s resend cooldown.
+
+/ — Dashboard (src/app/page.tsx)
+  - Top 4 market stat cards (currently hardcoded static values).
+  - Fear & Greed Index gauge (alternative.me API with random fallback).
+  - Price Alerts widget (Firestore + Binance WS + browser Notification API).
+  - My Watchlist (Firestore-synced users/{uid}/watchlist) with Gemini AI Analyze.
+  - 6 top-coin live cards with sparklines (Binance combined WebSocket stream).
+  - Interactive multi-timeframe (1D, 7D, 1M, 3M, 1Y) Recharts area chart from
+    Binance klines REST API.
+
+/markets (src/app/markets/page.tsx)
+  - Fetches all active USDT trading pairs from Binance exchangeInfo.
+  - Subscribes to @miniTicker WebSocket for the first 400 pairs.
+  - Search, sort (price, 24h change, volume), and localStorage-persisted favorites.
+  - Clicking any of the 12 supported tickers navigates to /markets/[symbol].
+
+/markets/[symbol] (src/app/markets/[symbol]/page.tsx)
+  - Detailed profile for 12 coins: BTC, ETH, SOL, BNB, ADA, XRP, DOGE, DOT,
+    AVAX, MATIC, LINK, LTC.
+  - Live WebSocket ticker, 24h high/low range bar, klines area chart,
+    static coin metadata, Firestore watchlist toggle, external trade links,
+    and AI Analyze button (calls Ollama via analyzeCoinWithOllamaAction).
+
+/portfolio (src/app/portfolio/page.tsx)
+  - Full Firestore CRUD for holdings (users/{uid}/portfolio).
+  - Auto-refreshes live prices from Binance REST every 30s.
+  - Total invested, value, P&L, return %, best/worst performer cards,
+    donut allocation chart (PortfolioDonutChart).
+  - Export to CSV and printable HTML/PDF report (src/lib/export-portfolio.ts).
+  - Deep AI Portfolio Analysis (Gemini -> Ollama fallback, daily cached).
+  - Per-asset Forecast button (getPredictionAction, daily cached).
+  - Collapsible AI Investment Planner (Gemini + pie chart + fallback tiers).
+
+/compare (src/app/compare/page.tsx)
+  - Side-by-side live WebSocket comparison of 2-6 coins (from 12 supported).
+  - Metrics table, 24h Change (%) bar chart, 24h Volume ($M) bar chart.
+  - AI comparison panel via Ollama (compareCoinAnalysisAction).
+
+/news (src/app/news/page.tsx)
+  - Displays featured story and list of latest articles from FastAPI GET /news
+    via fetchNewsAction() (falls back to 10 static articles if backend is down).
+
+/chat (src/app/chat/page.tsx)
+  - Markdown AI chatbot (react-markdown) saving history in sessionStorage.
+  - Starter prompts and source badge ("Gemini" or "Local LLM").
+  - Calls getChatResponseAction() with Gemini -> Ollama fallback.
+
+/settings (src/app/settings/page.tsx)
+  - Profile display, theme switcher (dark/light/system), notification toggles
+    (local React state only), static security/sync status rows, simulated save
+    button (800ms setTimeout), and Sign Out.
+
+--------------------------------------------------------------------------------
+3. BACKEND LOGIC & PIPELINES
+--------------------------------------------------------------------------------
+
+A. Next.js Server Actions (src/app/actions.ts)
+---------------------------------------------
+1. Gemini Fallback Chain (callGeminiWithFallback)
+   - Reads GEMINI_API_KEY_1 and GEMINI_API_KEY_2.
+   - Tries models in order per key: gemini-1.5-flash, gemini-2.0-flash, gemini-1.5-pro.
+   - Retries 429/quota errors up to 3 times with 2s / 4s backoff.
+   - Stops retrying a key immediately on invalid API key errors.
+   - In-memory Map cache with 10-minute TTL (hashed on first 512 chars of prompt).
+
+2. Local Ollama Client (src/services/ollama.ts)
+   - Calls POST ${OLLAMA_URL}/api/generate (default http://localhost:11434,
+     model llama3.1:8b), stream: false, num_predict: 500, num_ctx: 2048.
+   - 90s timeout, 3 retries (1.5s linear backoff), 5-min in-memory cache.
+   - extractJSON<T>() strips markdown code fences and parses the JSON object.
+
+3. Daily Disk Cache (src/services/ai-cache.ts)
+   - Stores files in .next/cache/ai/{type}_{hash}_{YYYY-MM-DD}.json.
+   - Uses IST (UTC+5:30) date strings and prunes previous days on module load.
+   - Used by: analyzePortfolioWithFallbackAction, getPredictionAction,
+     getInvestmentPlanAction.
+
+4. Server Action Routing
+   - getChatResponseAction:
+       Gemini -> Ollama (returns { text, source })
+   - analyzePortfolioWithFallbackAction:
+       Daily cache -> Gemini (JSON) -> Ollama (JSON) -> raw text error
+   - analyzePortfolioAction (watchlist):
+       Gemini only (plain text)
+   - getInvestmentPlanAction:
+       Daily cache -> Gemini (JSON) -> buildFallbackPlan() (4 risk tiers)
+   - getHybridInvestmentInsightAction (currently unused in UI):
+       Gemini (JSON) -> fallbackHybridOutput()
+   - analyzeCoinWithOllamaAction:
+       Ollama only (JSON)
+   - compareCoinAnalysisAction:
+       Ollama only (JSON)
+   - getPredictionAction:
+       Daily cache -> Binance 72h klines -> Ollama JSON (24 hourly values)
+       -> deterministic drift path + Ollama paragraph -> flat-price fallback
+   - fetchNewsAction:
+       ${NEWS_API_URL || TFT_API_URL}/news?max_results=20 -> 10 static articles
+
+B. 2FA Email OTP API Routes (src/app/api/2fa/*)
+-----------------------------------------------
+- POST /api/2fa/send-otp (src/app/api/2fa/send-otp/route.ts):
+    Generates cryptographically random 6-digit OTP, HMAC-SHA256 hashes it with
+    uid as key, stores in in-memory Map (otpStore) with 5-min TTL and 60s
+    per-uid resend cooldown, sends HTML email via Gmail SMTP (Nodemailer).
+- POST /api/2fa/verify-otp (src/app/api/2fa/verify-otp/route.ts):
+    Enforces expiry & max 3 attempts, verifies HMAC hash, clears OTP, and sets
+    twoFaEnabled: true on users/{uid} in Firestore.
+- GET / POST /api/2fa/status (src/app/api/2fa/status/route.ts):
+    GET ?uid= returns { enabled }. POST { uid } sets twoFaEnabled: false.
+
+C. FastAPI TFT Inference Service (backend/fastapi_tft/)
+-------------------------------------------------------
+- main.py: Loads TftInferenceService once on startup, mounts news_router,
+  exposes GET /health and POST /predict.
+- schemas.py: Pydantic models requiring symbol (len >= 3) and >= 48
+  TftDataPoint rows (time_idx, open, high, low, close, volume, market_volume,
+  market_regime in ["bull", "bear", "neutral"]).
+- predictor.py:
+    * Checkpoint resolution: TFT_CHECKPOINT_PATH env -> /models/tft_final_full_state.ckpt
+      -> repo models/tft_final_full_state.ckpt.
+    * Builds deterministic synthetic TimeSeriesDataSet template covering all
+      7 trained symbols (ADAUSDT, BNBUSDT, BTCUSDT, ETHUSDT, LTCUSDT, SOLUSDT,
+      XRPUSDT) and 3 regimes (bear, bull, neutral).
+    * Config: max_encoder_length=48, max_prediction_length=24,
+      GroupNormalizer(groups=["symbol"], transformation="log").
+    * Model: TemporalFusionTransformer (hidden_size=128, attention_head_size=4,
+      hidden_continuous_size=32, output_size=7, QuantileLoss()), strict=True.
+    * predict(): appends 24 padded future rows repeating last input row, runs
+      quantile mode, extracts 0.5 (median), 0.1 (low), 0.9 (high) quantiles,
+      computes trend (+/-0.2% threshold) and confidence clamped to [0.70, 0.98].
+
+D. News Aggregation Service (backend/services/news_service.py)
+--------------------------------------------------------------
+- Mounted on FastAPI at GET /news?search=&category=all&max_results=20.
+- 5-minute in-memory cache (_news_cache).
+- Sequential failover:
+    CryptoCompare -> CoinGecko -> NewsAPI (if NEWSAPI_API_KEY / NEWS_API_KEY set)
+    -> 5 static fallback articles.
+- Keyword categorization: bitcoin, ethereum, nft, defi, regulation, general.
+- Normalizes timestamps to ISO-8601 UTC, sorts descending, filters by category
+  and search term.
+
+E. Auth, Context & Hooks
+------------------------
+- src/context/AuthContext.tsx: Firebase Auth state listener, auto-creates
+  users/{uid} Firestore document, manages isVerified flag via sessionStorage.
+- src/hooks/useNotifications.ts: Real-time onSnapshot listener on
+  users/{uid}/notifications (limit 50), 5-min per-symbol alert cooldown,
+  exposes checkPriceAlerts, checkConcentrationAlert, markAllRead, dismissAlert,
+  clearAll.
+- src/hooks/useBinanceWebSocket.ts: Standalone WS hook (most pages create
+  their own WebSocket connections directly).
+
+--------------------------------------------------------------------------------
+4. NOTABLE IMPLEMENTATION GAPS & QUIRKS
+--------------------------------------------------------------------------------
+
+- TFT FastAPI service is currently bypassed in actions.ts:
+  callTftPredict() and validateModelPredictionWithOllama() exist in
+  src/app/actions.ts, and the Portfolio UI labels results "TFT-PELT Predictions"
+  with "Model Verified" badges, but getPredictionAction() actually uses an
+  LLM-only flow (Ollama JSON -> deterministic drift fallback) without calling
+  FastAPI /predict.
+
+- Stub file:
+  src/services/tft-pelt.ts only contains getMockPrediction().
+
+- Duplicate Firebase initialization:
+  Both src/lib/firebase.ts (used by the app) and src/services/firebase.ts
+  (unused duplicate missing googleProvider) initialize Firebase.
+
+- 2FA caveats:
+  * otpStore is in-memory (lost on server restart / won't share across instances).
+  * /api/2fa/status accepts any uid with no authentication check.
+  * Failed OTP send during registration silently lets the user enter "/".
+  * Settings page hardcodes 2FA status as "Enabled".
+
+- Static / unwired UI elements:
+  * Dashboard top 4 stat cards ($2.41T, 52.4%, $144B, 1,847) are hardcoded.
+  * Settings "Save Changes" only runs an 800ms setTimeout (does not persist).
+  * Login links to /auth/forgot-password, which does not exist.
+  * Header search navigates to /markets?highlight=TICKER, but /markets does
+    not read the highlight query parameter.
+  * News page has no search or category filter UI despite backend support.
+  * useNotifications alert checkers (checkPriceAlerts, checkConcentrationAlert)
+    are not called from AppShell or PortfolioPage.
+
+- Compare page chart bug:
+  src/app/compare/page.tsx renders <rect> inside Recharts <Bar> instead of
+  <Cell>, so per-bar colors will not render properly via Recharts.
