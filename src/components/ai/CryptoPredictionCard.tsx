@@ -10,7 +10,20 @@ import {
   Clock,
   ShieldAlert,
   Loader2,
+  ZoomIn,
+  X,
 } from "lucide-react"
+import {
+  ResponsiveContainer,
+  ComposedChart,
+  Area,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ReferenceLine,
+} from "recharts"
 import ReactMarkdown from "react-markdown"
 import { type PeltRegimeInfo } from "@/app/actions"
 import { AskAiTriggerButton, ContextualAskAiDrawer } from "@/components/ai/ContextualAskAi"
@@ -73,6 +86,9 @@ export function CryptoPredictionCard({
   explainingGemini = false,
 }: CryptoPredictionCardProps) {
   const [expanded, setExpanded] = useState(false)
+  const [zoomOpen, setZoomOpen] = useState(false)
+  const [hasInspectedZoom, setHasInspectedZoom] = useState(false)
+  const [showConeInZoom, setShowConeInZoom] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const [askBusy, setAskBusy] = useState(false)
 
@@ -110,50 +126,70 @@ export function CryptoPredictionCard({
     return Math.max(4, Math.min(96, ((targetPrice - low24) / (high24 - low24)) * 100))
   }, [low24, high24, targetPrice])
 
-  // Mini forecast path SVG
+  // Mini forecast variation SVG normalized strictly to median min/max so changes are visible
   const pathSvg = useMemo(() => {
-    const pts = rawPredictions || quantiles?.median || []
+    const pts = rawPredictions?.length ? rawPredictions : quantiles?.median || []
     if (pts.length < 2) return null
-    let min = Math.min(...pts)
-    let max = Math.max(...pts)
-    if (quantiles?.low?.length === pts.length) min = Math.min(min, ...quantiles.low)
-    if (quantiles?.high?.length === pts.length) max = Math.max(max, ...quantiles.high)
-    const span = max - min || 1
+
+    const min = Math.min(...pts)
+    const max = Math.max(...pts)
+    const span = max - min
     const w = 220
-    const h = 48
-    const pad = 4
+    const h = 50
+    const pad = 6
 
     const mapPt = (val: number, idx: number) => {
       const x = (idx / (pts.length - 1)) * w
-      const y = h - pad - ((val - min) / span) * (h - pad * 2)
+      const y = span > 0 ? h - pad - ((val - min) / span) * (h - pad * 2) : h / 2
       return { x, y }
     }
 
-    const linePoints = pts
-      .map((v, i) => {
-        const p = mapPt(v, i)
-        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`
-      })
-      .join(" ")
+    const mapped = pts.map((v, i) => ({ ...mapPt(v, i), val: v, idx: i }))
+    const linePoints = mapped.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")
+    const areaPoints = `${mapped[0].x.toFixed(1)},${h} ${linePoints} ${mapped[mapped.length - 1].x.toFixed(1)},${h}`
 
-    let bandPoly = ""
-    if (quantiles?.low?.length === pts.length && quantiles?.high?.length === pts.length) {
-      const upper = quantiles.high.map((v, i) => {
-        const p = mapPt(v, i)
-        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`
-      })
-      const lower = [...quantiles.low]
-        .reverse()
-        .map((v, revIdx) => {
-          const i = pts.length - 1 - revIdx
-          const p = mapPt(v, i)
-          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`
-        })
-      bandPoly = [...upper, ...lower].join(" ")
+    let minPt = mapped[0]
+    let maxPt = mapped[0]
+    for (const p of mapped) {
+      if (p.val < minPt.val) minPt = p
+      if (p.val > maxPt.val) maxPt = p
     }
 
-    return { linePoints, bandPoly }
+    return {
+      linePoints,
+      areaPoints,
+      minPt,
+      maxPt,
+      endPt: mapped[mapped.length - 1],
+      medMin: min,
+      medMax: max,
+    }
   }, [rawPredictions, quantiles])
+
+  // Hourly dataset for the interactive zoomed-in variation chart
+  const zoomedSeries = useMemo(() => {
+    const pts = rawPredictions?.length ? rawPredictions : quantiles?.median || []
+    if (pts.length === 0) return []
+    return pts.map((median, idx) => {
+      const prev = idx > 0 ? pts[idx - 1] : currentPrice && currentPrice > 0 ? currentPrice : median
+      const stepDeltaPct = prev > 0 ? ((median - prev) / prev) * 100 : 0
+      const low = quantiles?.low?.[idx]
+      const high = quantiles?.high?.[idx]
+      return {
+        stepLabel: `+${idx + 1}h`,
+        step: idx + 1,
+        median,
+        band: low !== undefined && high !== undefined ? ([low, high] as [number, number]) : undefined,
+        stepDeltaPct,
+      }
+    })
+  }, [rawPredictions, quantiles, currentPrice])
+
+  const accentHex = isBull ? "#10b981" : isBear ? "#f43f5e" : "#3b82f6"
+  const sparkGradId = useMemo(
+    () => `spark-${symbol.replace(/[^a-zA-Z0-9]/g, "")}-${Math.round(targetPrice * 100)}`,
+    [symbol, targetPrice]
+  )
 
   return (
     <div
@@ -240,32 +276,200 @@ export function CryptoPredictionCard({
           </div>
         </div>
 
-        {/* 24h Predicted Trajectory Sparkline */}
+        {/* 24h Predicted Variation Sparkline (Highlighted & Clickable to Zoom) */}
         {pathSvg && (
-          <div className="surface-inset px-3.5 py-2.5 flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-foreground">24h Trajectory Cone</p>
-              <p className="text-xs font-data text-muted-foreground mt-0.5">
-                10%–90% quantile envelope
-              </p>
-            </div>
-            <svg viewBox="0 0 220 48" className="h-12 w-36 sm:w-44 shrink-0 overflow-visible">
-              {pathSvg.bandPoly && (
-                <polygon
-                  points={pathSvg.bandPoly}
-                  fill={isBull ? "#10b981" : isBear ? "#f43f5e" : "#3b82f6"}
-                  fillOpacity="0.16"
-                />
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => {
+                setZoomOpen((z) => !z)
+                setHasInspectedZoom(true)
+              }}
+              aria-expanded={zoomOpen}
+              className={cn(
+                "w-full text-left rounded-[0.95rem] px-3.5 py-2.5 flex items-center justify-between gap-3 border transition-all cursor-pointer group",
+                !hasInspectedZoom && !zoomOpen
+                  ? "border-blue-500/45 bg-blue-500/[0.07] hover:bg-blue-500/[0.11] shadow-[0_0_0_1px_rgba(59,130,246,0.14)]"
+                  : zoomOpen
+                  ? "border-blue-500/45 bg-blue-500/[0.08]"
+                  : "surface-inset hover:border-foreground/30"
               )}
-              <polyline
-                fill="none"
-                stroke={isBull ? "#10b981" : isBear ? "#f43f5e" : "#3b82f6"}
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={pathSvg.linePoints}
-              />
-            </svg>
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {!hasInspectedZoom && !zoomOpen && (
+                    <span className="h-2 w-2 rounded-full bg-blue-500 animate-pulse shrink-0" />
+                  )}
+                  <p className="text-xs font-semibold text-foreground">
+                    24h Predicted Trajectory
+                  </p>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-data font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/15 text-blue-500 border border-blue-500/25">
+                    <ZoomIn className="h-2.5 w-2.5" />
+                    {zoomOpen ? "Zoomed" : "Click to zoom"}
+                  </span>
+                </div>
+                <p className="text-[11px] font-data text-muted-foreground mt-1">
+                  Median swing: {fmtUsd(pathSvg.medMin)} → {fmtUsd(pathSvg.medMax)}
+                </p>
+              </div>
+              <svg viewBox="0 0 220 50" className="h-12 w-32 sm:w-40 shrink-0 overflow-visible">
+                <defs>
+                  <linearGradient id={sparkGradId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={accentHex} stopOpacity={0.28} />
+                    <stop offset="100%" stopColor={accentHex} stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <polygon points={pathSvg.areaPoints} fill={`url(#${sparkGradId})`} />
+                <polyline
+                  fill="none"
+                  stroke={accentHex}
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={pathSvg.linePoints}
+                />
+                <circle cx={pathSvg.minPt.x} cy={pathSvg.minPt.y} r="2.5" fill={accentHex} opacity="0.7" />
+                <circle cx={pathSvg.maxPt.x} cy={pathSvg.maxPt.y} r="2.5" fill={accentHex} />
+                <circle cx={pathSvg.endPt.x} cy={pathSvg.endPt.y} r="3" fill={accentHex} />
+              </svg>
+            </button>
+
+            {/* Inline Zoomed Hourly Variation Graph */}
+            {zoomOpen && zoomedSeries.length > 0 && (
+              <div className="surface-inset p-3.5 space-y-3 border-blue-500/35 animate-scale-in">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">
+                      Zoomed 24h Median Variation ({symbol})
+                    </p>
+                    <p className="text-[11px] font-data text-muted-foreground">
+                      Low {fmtUsd(pathSvg.medMin)} (+{pathSvg.minPt.idx + 1}h) · Peak{" "}
+                      {fmtUsd(pathSvg.medMax)} (+{pathSvg.maxPt.idx + 1}h)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {quantiles?.low?.length === zoomedSeries.length && (
+                      <button
+                        type="button"
+                        onClick={() => setShowConeInZoom((v) => !v)}
+                        className={cn(
+                          "px-2 py-1 rounded-lg text-[10px] font-data font-semibold border transition-colors",
+                          showConeInZoom
+                            ? "border-blue-500/40 bg-blue-500/15 text-blue-500"
+                            : "border-border bg-secondary/70 text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {showConeInZoom ? "Hide 10–90% Cone" : "Show 10–90% Cone"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setZoomOpen(false)}
+                      aria-label="Close zoomed forecast variation"
+                      className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="h-[190px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={zoomedSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id={`${sparkGradId}-zoom`} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={accentHex} stopOpacity={0.26} />
+                          <stop offset="100%" stopColor={accentHex} stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                      <XAxis
+                        dataKey="stepLabel"
+                        tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+                        tickLine={false}
+                        axisLine={false}
+                        interval={3}
+                      />
+                      <YAxis
+                        domain={[
+                          (dataMin: number) => {
+                            const span = Math.max(pathSvg.medMax - pathSvg.medMin, dataMin * 0.0005)
+                            return dataMin - span * 0.18
+                          },
+                          (dataMax: number) => {
+                            const span = Math.max(pathSvg.medMax - pathSvg.medMin, dataMax * 0.0005)
+                            return dataMax + span * 0.18
+                          },
+                        ]}
+                        tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+                        tickLine={false}
+                        axisLine={false}
+                        width={62}
+                        tickFormatter={(v: number) => fmtUsd(v)}
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null
+                          const d = payload[0].payload as (typeof zoomedSeries)[number]
+                          return (
+                            <div className="rounded-xl border border-border bg-popover px-3 py-2 shadow-lg text-[11px] font-data space-y-0.5">
+                              <p className="font-semibold text-foreground">{d.stepLabel} Forecast</p>
+                              <p style={{ color: accentHex }} className="font-bold">
+                                Median: {fmtUsd(d.median)}
+                              </p>
+                              <p className={d.stepDeltaPct >= 0 ? "text-emerald-500" : "text-rose-500"}>
+                                Step Δ: {d.stepDeltaPct >= 0 ? "+" : ""}
+                                {d.stepDeltaPct.toFixed(3)}%
+                              </p>
+                              {d.band && (
+                                <p className="text-muted-foreground">
+                                  10%–90%: {fmtUsd(d.band[0])} – {fmtUsd(d.band[1])}
+                                </p>
+                              )}
+                            </div>
+                          )
+                        }}
+                      />
+                      {currentPrice &&
+                        currentPrice >= pathSvg.medMin * 0.995 &&
+                        currentPrice <= pathSvg.medMax * 1.005 && (
+                          <ReferenceLine
+                            y={currentPrice}
+                            stroke="hsl(var(--muted-foreground))"
+                            strokeDasharray="3 3"
+                          />
+                        )}
+                      {showConeInZoom && (
+                        <Area
+                          type="monotone"
+                          dataKey="band"
+                          stroke="none"
+                          fill={accentHex}
+                          fillOpacity={0.14}
+                          isAnimationActive={false}
+                        />
+                      )}
+                      <Area
+                        type="monotone"
+                        dataKey="median"
+                        stroke="none"
+                        fill={`url(#${sparkGradId}-zoom)`}
+                        isAnimationActive={false}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="median"
+                        stroke={accentHex}
+                        strokeWidth={2.2}
+                        dot={{ r: 2.5, fill: accentHex, strokeWidth: 0 }}
+                        activeDot={{ r: 4.5 }}
+                        isAnimationActive={false}
+                      />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -317,7 +521,7 @@ export function CryptoPredictionCard({
               {geminiAvailable === false && geminiError ? (
                 <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
               ) : (
-                <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
+                <Sparkles className="ai-sparkle-icon h-3.5 w-3.5 text-cyan-400" />
               )}
               <span>
                 {geminiError && !interpretation ? "Gemini Interpretation Unavailable" : "Gemini Market Read"}

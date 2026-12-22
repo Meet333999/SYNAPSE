@@ -12,6 +12,8 @@ import {
   Cpu,
   Info,
   AlertTriangle,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react"
 import { AiAnalysisPanel } from "@/components/ai/AiAnalysisPanel"
 import {
@@ -24,6 +26,7 @@ import {
   Tooltip,
   ResponsiveContainer,
   ReferenceLine,
+  ReferenceArea,
 } from "recharts"
 import {
   getForecastAction,
@@ -154,6 +157,9 @@ export default function ForecastPage() {
   const [singleData, setSingleData] = useState<ChronosForecastResponse | null>(null)
   const [compareData, setCompareData] = useState<ChronosComparisonResponse | null>(null)
   const [shouldFocusOutput, setShouldFocusOutput] = useState(false)
+  const [chartViewMode, setChartViewMode] = useState<"full" | "zoomed">("full")
+  const [hasInspectedZoom, setHasInspectedZoom] = useState(false)
+  const [showBandInZoom, setShowBandInZoom] = useState(false)
 
   const runForecast = useCallback(async (focusOnFinish = true) => {
     setLoading(true)
@@ -162,6 +168,8 @@ export default function ForecastPage() {
       const res = await compareForecastModelsAction(symbol, includeBacktest, 3, experienceLevel, false)
       if (res.ok) {
         setCompareData(res.data)
+        setChartViewMode("full")
+        setHasInspectedZoom(false)
         if (focusOnFinish) setShouldFocusOutput(false)
       } else {
         setError(res.error)
@@ -170,6 +178,8 @@ export default function ForecastPage() {
       const res = await getForecastAction(symbol, selectedModel, includeBacktest, experienceLevel, false)
       if (res.ok) {
         setSingleData(res.data)
+        setChartViewMode("full")
+        setHasInspectedZoom(false)
         if (focusOnFinish) setShouldFocusOutput(false)
       } else {
         setError(res.error)
@@ -211,15 +221,15 @@ export default function ForecastPage() {
     0
 
   // Merge history + 24h future predictions into one continuous chart series
-  const { chartRows, nowLabel } = useMemo(() => {
+  const { chartRows, nowLabel, lastForecastLabel, zoomedRows, zoomedStats } = useMemo(() => {
     const rows: ChartRow[] = []
     let anchorLabel = ""
 
     if (activeHistory?.length) {
       const tail = activeHistory.slice(-48)
       tail.forEach((h, i) => {
-        const lbl = fmtTime(h.timestamp)
         const isLast = i === tail.length - 1
+        const lbl = isLast ? "NOW" : fmtTime(h.timestamp)
         if (isLast) anchorLabel = lbl
         rows.push({
           label: lbl,
@@ -263,8 +273,34 @@ export default function ForecastPage() {
       }
     }
 
-    return { chartRows: rows, nowLabel: anchorLabel }
+    const endLabel = rows.length > 0 && rows[rows.length - 1].label.startsWith("+") ? rows[rows.length - 1].label : ""
+    const zRows = rows.filter((r) => r.isNow || r.label.startsWith("+"))
+    const medianVals: number[] = []
+    for (const r of zRows) {
+      if (r.c2Median !== undefined) medianVals.push(r.c2Median)
+      if (r.c3Median !== undefined) medianVals.push(r.c3Median)
+    }
+    const zMin = medianVals.length ? Math.min(...medianVals) : 0
+    const zMax = medianVals.length ? Math.max(...medianVals) : 0
+    const zSwingPct = zMin > 0 ? ((zMax - zMin) / zMin) * 100 : 0
+
+    return {
+      chartRows: rows,
+      nowLabel: anchorLabel,
+      lastForecastLabel: endLabel,
+      zoomedRows: zRows,
+      zoomedStats: { min: zMin, max: zMax, swingPct: zSwingPct },
+    }
   }, [activeHistory, compareMode, singleData, compareData])
+
+  const displayedChartRows = chartViewMode === "zoomed" && zoomedRows.length > 1 ? zoomedRows : chartRows
+  const isZoomedView = chartViewMode === "zoomed" && zoomedRows.length > 1
+
+  const enterZoomedView = useCallback(() => {
+    if (zoomedRows.length <= 1) return
+    setChartViewMode("zoomed")
+    setHasInspectedZoom(true)
+  }, [zoomedRows.length])
 
   const primaryEval = compareMode ? compareData?.chronos2.evaluation : singleData?.evaluation
   const secondaryEval = compareMode ? compareData?.chronos3.evaluation : undefined
@@ -568,19 +604,69 @@ export default function ForecastPage() {
 
       {/* Main Forecast Chart */}
       <div className="surface-card p-5 md:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h2 className="text-base font-bold text-foreground">
-              Historical Close vs. 24-Hour Quantile Forecast
+              {isZoomedView
+                ? "Zoomed 24-Hour Predicted Variation (+1h to +24h)"
+                : "Historical Close vs. 24-Hour Quantile Forecast"}
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Solid line: actual Binance 1h closes (48h window shown from 168h context). Dashed lines: 24h zero-shot prediction &amp; 10th–90th percentile bounds.
+              {isZoomedView
+                ? `Tightly scaled to hourly median movement (${fmtPrice(zoomedStats.min)} – ${fmtPrice(zoomedStats.max)}, ${zoomedStats.swingPct.toFixed(2)}% range) so up/down variations are clear.`
+                : "Solid line: actual Binance 1h closes (48h window). Shaded right zone: 24h predicted curve — click the highlighted forecast zone to zoom in."}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <span className="flex items-center gap-1.5">
-              <span className="h-0.5 w-4 bg-foreground inline-block" /> Actual
-            </span>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {chartRows.length > 0 && zoomedRows.length > 1 && (
+              <div className="inline-flex p-0.5 rounded-xl bg-secondary border border-border">
+                <button
+                  type="button"
+                  onClick={() => setChartViewMode("full")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all inline-flex items-center gap-1",
+                    !isZoomedView
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <ZoomOut className="h-3 w-3" />
+                  48h + Cone
+                </button>
+                <button
+                  type="button"
+                  onClick={enterZoomedView}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all inline-flex items-center gap-1",
+                    isZoomedView
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <ZoomIn className="h-3 w-3" />
+                  Zoom +24h
+                </button>
+              </div>
+            )}
+
+            {isZoomedView && !compareMode && (
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showBandInZoom}
+                  onChange={(e) => setShowBandInZoom(e.target.checked)}
+                  className="rounded border-border accent-blue-600"
+                />
+                10–90% Cone
+              </label>
+            )}
+
+            {!isZoomedView && (
+              <span className="flex items-center gap-1.5">
+                <span className="h-0.5 w-4 bg-foreground inline-block" /> Actual
+              </span>
+            )}
             {(compareMode || selectedModel === "chronos-2") && (
               <span className="flex items-center gap-1.5 text-blue-500 font-medium">
                 <span className="h-0.5 w-4 border-t-2 border-dashed border-blue-500 inline-block" /> Chronos-2
@@ -594,7 +680,30 @@ export default function ForecastPage() {
           </div>
         </div>
 
-        <div className="h-[360px] w-full">
+        {/* Highlighted Predicted Zone Inspection Cue */}
+        {chartRows.length > 0 && lastForecastLabel && !isZoomedView && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-500/30 bg-blue-500/[0.07] px-3.5 py-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              {!hasInspectedZoom && (
+                <span className="h-2 w-2 rounded-full bg-blue-500 animate-pulse shrink-0" />
+              )}
+              <span className="text-foreground/90 font-medium">
+                Predicted <span className="font-data font-semibold">+1h to +24h</span> window highlighted on the right.
+                Click the shaded predicted zone on the chart to inspect zoomed-in up/down variations.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={enterZoomedView}
+              className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-500 font-semibold text-[11px] hover:bg-blue-500/25 transition-colors cursor-pointer"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+              Inspect Zoomed Curve
+            </button>
+          </div>
+        )}
+
+        <div className={cn("h-[360px] w-full", !isZoomedView && lastForecastLabel && "cursor-pointer")}>
           {chartRows.length === 0 ? (
             loading ? (
               <div aria-busy="true" aria-label="Running Chronos inference" className="h-full flex flex-col justify-between gap-4 py-2">
@@ -631,26 +740,71 @@ export default function ForecastPage() {
             )
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={chartRows} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
+              <ComposedChart
+                data={displayedChartRows}
+                margin={{ top: 14, right: 14, left: 6, bottom: 0 }}
+                onClick={(state) => {
+                  const lbl = typeof state?.activeLabel === "string" ? state.activeLabel : ""
+                  if (!isZoomedView && (lbl.startsWith("+") || lbl === nowLabel)) {
+                    enterZoomedView()
+                  }
+                }}
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
                 <XAxis
                   dataKey="label"
                   tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
                   tickLine={false}
                   axisLine={false}
-                  minTickGap={28}
+                  minTickGap={isZoomedView ? 16 : 28}
                 />
                 <YAxis
-                  domain={["auto", "auto"]}
+                  domain={
+                    isZoomedView
+                      ? [
+                          (dataMin: number) => {
+                            const span = Math.max(zoomedStats.max - zoomedStats.min, dataMin * 0.0005)
+                            return dataMin - span * 0.16
+                          },
+                          (dataMax: number) => {
+                            const span = Math.max(zoomedStats.max - zoomedStats.min, dataMax * 0.0005)
+                            return dataMax + span * 0.16
+                          },
+                        ]
+                      : ["auto", "auto"]
+                  }
                   tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
                   tickLine={false}
                   axisLine={false}
-                  width={68}
+                  width={isZoomedView ? 78 : 68}
                   tickFormatter={(v: number) =>
-                    v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${v.toFixed(v < 1 ? 3 : 0)}`
+                    isZoomedView
+                      ? fmtPrice(v)
+                      : v >= 1000
+                      ? `$${(v / 1000).toFixed(1)}k`
+                      : `$${v.toFixed(v < 1 ? 3 : 0)}`
                   }
                 />
                 <Tooltip content={<ForecastTooltip />} />
+                {!isZoomedView && nowLabel && lastForecastLabel && (
+                  <ReferenceArea
+                    x1={nowLabel}
+                    x2={lastForecastLabel}
+                    fill={selectedModel === "chronos-3" && !compareMode ? "#f59e0b" : "#3b82f6"}
+                    fillOpacity={!hasInspectedZoom ? 0.11 : 0.06}
+                    stroke={selectedModel === "chronos-3" && !compareMode ? "#f59e0b" : "#3b82f6"}
+                    strokeOpacity={0.35}
+                    strokeDasharray="3 3"
+                    ifOverflow="extendDomain"
+                    label={{
+                      value: "PREDICTED +24H (CLICK TO ZOOM)",
+                      position: "insideTop",
+                      fill: selectedModel === "chronos-3" && !compareMode ? "#d97706" : "#3b82f6",
+                      fontSize: 10,
+                      fontWeight: 700,
+                    }}
+                  />
+                )}
                 {nowLabel && (
                   <ReferenceLine
                     x={nowLabel}
@@ -665,7 +819,7 @@ export default function ForecastPage() {
                   />
                 )}
 
-                {!compareMode && selectedModel === "chronos-2" && (
+                {(!isZoomedView || showBandInZoom) && !compareMode && selectedModel === "chronos-2" && (
                   <Area
                     type="monotone"
                     dataKey="c2Band"
@@ -675,7 +829,7 @@ export default function ForecastPage() {
                     isAnimationActive={false}
                   />
                 )}
-                {!compareMode && selectedModel === "chronos-3" && (
+                {(!isZoomedView || showBandInZoom) && !compareMode && selectedModel === "chronos-3" && (
                   <Area
                     type="monotone"
                     dataKey="c3Band"
@@ -686,22 +840,25 @@ export default function ForecastPage() {
                   />
                 )}
 
-                <Line
-                  type="monotone"
-                  dataKey="actual"
-                  stroke="hsl(var(--foreground))"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
+                {!isZoomedView && (
+                  <Line
+                    type="monotone"
+                    dataKey="actual"
+                    stroke="hsl(var(--foreground))"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                )}
                 {(compareMode || selectedModel === "chronos-2") && (
                   <Line
                     type="monotone"
                     dataKey="c2Median"
                     stroke="#3b82f6"
-                    strokeWidth={2.25}
-                    strokeDasharray="5 4"
-                    dot={false}
+                    strokeWidth={isZoomedView ? 2.5 : 2.25}
+                    strokeDasharray={isZoomedView ? undefined : "5 4"}
+                    dot={isZoomedView ? { r: 3, fill: "#3b82f6", strokeWidth: 0 } : false}
+                    activeDot={{ r: 5 }}
                     isAnimationActive={false}
                   />
                 )}
@@ -710,9 +867,10 @@ export default function ForecastPage() {
                     type="monotone"
                     dataKey="c3Median"
                     stroke="#f59e0b"
-                    strokeWidth={2.25}
-                    strokeDasharray="5 4"
-                    dot={false}
+                    strokeWidth={isZoomedView ? 2.5 : 2.25}
+                    strokeDasharray={isZoomedView ? undefined : "5 4"}
+                    dot={isZoomedView ? { r: 3, fill: "#f59e0b", strokeWidth: 0 } : false}
+                    activeDot={{ r: 5 }}
                     isAnimationActive={false}
                   />
                 )}
@@ -770,7 +928,7 @@ export default function ForecastPage() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="type-card-title flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-cyan-400" />
+                    <Sparkles className="ai-sparkle-icon h-4 w-4 text-cyan-400" />
                     Gemini Forecast Interpretation
                   </h3>
                   <span className="type-meta text-muted-foreground">On-Demand</span>

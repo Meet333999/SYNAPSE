@@ -96,10 +96,10 @@ export function AiAnalysisPanel({
       )}
     >
       {/* Header Band */}
-      <div className="px-5 md:px-6 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
+      <div className="ai-output-header px-5 md:px-6 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="h-9 w-9 rounded-xl bg-secondary border border-border flex items-center justify-center shrink-0">
-            <Sparkles className="h-4 w-4 text-cyan-400" />
+          <div className="ai-header-icon h-9 w-9 rounded-xl bg-secondary border border-border flex items-center justify-center shrink-0">
+            <Sparkles className="ai-sparkle-icon h-4 w-4 text-cyan-400" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -107,7 +107,7 @@ export function AiAnalysisPanel({
               <span className="text-xs font-data font-semibold px-2.5 py-0.5 rounded-full bg-secondary border border-border text-foreground/85">
                 {badge}
               </span>
-              <span className="text-xs font-data px-2.5 py-0.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 text-cyan-400">
+              <span className="ai-level-pill text-xs font-data font-medium px-2.5 py-0.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 text-cyan-400">
                 {formatExperienceLabel(activeLevel)}
               </span>
               {fromCache && (
@@ -212,7 +212,7 @@ export function AiAnalysisPanel({
 
             {/* Structured Sub-Cards */}
             {sections && sections.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className={cn("grid grid-cols-1 gap-4", sections.length > 1 && "md:grid-cols-2")}>
                 {sections.map((sec) => (
                   <div key={sec.title} className="surface-inset p-4 md:p-5 space-y-3">
                     <div className="flex items-center gap-2">
