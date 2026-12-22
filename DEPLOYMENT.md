@@ -5,7 +5,9 @@ Architecture overview:
 - **Authentication & Database**: **Existing Firebase Project** (Firebase Auth Email/Password + Google OAuth, Cloud Firestore)
 - **AI Intelligence**: **Centralized Gemini API** (`GEMINI_API_KEY`, server-side only)
 - **Market Data**: **Binance Public REST & WebSocket APIs** (with automatic `data-api.binance.vision` mirror fallback)
-- **Chronos Forecasting Backend**: **HuggingFace Spaces (Docker SDK — Free 16 GB RAM / 2 vCPU)** running **FastAPI + Amazon Chronos-2 & Chronos-3**
+- **Chronos Forecasting Backend**: **Vercel Hobby Python Runtime (FastAPI — Free 2 GB RAM / 300s Fluid Compute)** or an optional **Docker Host** running **FastAPI + Amazon Chronos-2 & Chronos-3**
+
+> **Free-Tier Deployment Note**: HuggingFace Spaces now restricts Docker/Gradio Spaces to PRO accounts. In active production, `synapse-backend` runs natively on **Vercel Hobby** (`Root Directory: backend`, `Framework: FastAPI`, `VERCEL_SUPPORT_LARGE_FUNCTIONS=1`, `CHRONOS_CACHE_DIR=/tmp/chronos_cache`, `CHRONOS_MAX_LOADED_MODELS=1`, `INFERENCE_TIMEOUT_SECONDS=120`) with `NEXT_PUBLIC_BACKEND_URL` left unset on the frontend so browsers connect straight to Binance WebSockets. Keep Step 2 below only if deploying to a self-hosted Docker or paid Space environment.
 
 ---
 
