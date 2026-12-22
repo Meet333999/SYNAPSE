@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -73,7 +74,10 @@ class BinanceMarketDataService:
         if self._running:
             return
         self._running = True
-        # Warm initial ticker snapshot via REST once so clients have immediate prices
+        if os.getenv("VERCEL"):
+            # Serverless deployment serves HTTP endpoints cleanly without a background WS daemon
+            return
+        # Warm initial ticker snapshot via REST once so local/container clients have immediate prices
         asyncio.create_task(self._warm_tickers_snapshot())
         self._ws_task = asyncio.create_task(self._ws_loop())
 

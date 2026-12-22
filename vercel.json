@@ -3,7 +3,7 @@
   "framework": "nextjs",
   "functions": {
     "src/app/**/*.tsx": {
-      "maxDuration": 60
+      "maxDuration": 180
     },
     "src/app/api/**/*.ts": {
       "maxDuration": 30

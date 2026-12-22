@@ -4,8 +4,9 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load .env.local from repo root if present (never overrides already-set env vars)
-REPO_ROOT = Path(__file__).resolve().parents[3]
+# Safely resolve repo root whether deployed from monorepo root or rootDirectory=backend
+_BASE_DIR = Path(__file__).resolve().parents[2]
+REPO_ROOT = _BASE_DIR.parent if _BASE_DIR.name == "backend" else _BASE_DIR
 ENV_LOCAL = REPO_ROOT / ".env.local"
 if ENV_LOCAL.exists():
     load_dotenv(ENV_LOCAL, override=False)
@@ -13,7 +14,12 @@ if ENV_LOCAL.exists():
 CHRONOS2_MODEL_ID = os.getenv("CHRONOS2_MODEL_ID", "amazon/chronos-2")
 CHRONOS3_MODEL_ID = os.getenv("CHRONOS3_MODEL_ID", "amazon/chronos-3-tiny")
 
-_raw_cache_dir = os.getenv("CHRONOS_CACHE_DIR", str(REPO_ROOT / "models" / "chronos_cache"))
+_default_cache_dir = (
+    "/tmp/chronos_cache"
+    if os.getenv("VERCEL")
+    else str(REPO_ROOT / "models" / "chronos_cache")
+)
+_raw_cache_dir = os.getenv("CHRONOS_CACHE_DIR", _default_cache_dir)
 CHRONOS_CACHE_DIR = str(Path(_raw_cache_dir).expanduser().resolve())
 
 CHRONOS_DEVICE = os.getenv("CHRONOS_DEVICE", "auto").lower()

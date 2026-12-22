@@ -1,7 +1,9 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
 fastapi>=0.116.0
 uvicorn[standard]>=0.35.0
 chronos-forecasting>=3.0.0
-torch>=2.2.0
+torch==2.9.1+cpu; sys_platform == "linux"
+torch>=2.7.0; sys_platform != "linux"
 pandas>=2.2.0
 numpy>=2.0.0
 ruptures>=1.1.9
@@ -10,4 +12,3 @@ websockets>=13.0
 pydantic>=2.8.0
 psutil>=6.0.0
 python-dotenv>=1.0.0
-pytest>=8.0.0

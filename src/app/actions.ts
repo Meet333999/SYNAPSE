@@ -578,7 +578,7 @@ async function fetchBackendJson<T>(path: string, body?: unknown): Promise<T> {
     )
   }
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 55_000)
+  const timer = setTimeout(() => controller.abort(), 120_000)
   try {
     const headers: Record<string, string> = {}
     if (body) headers["Content-Type"] = "application/json"
