@@ -13,12 +13,12 @@ import {
   MessageSquare,
   Bell,
   Settings,
-  Zap,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   X,
 } from "lucide-react"
+import { SynapseLogo } from "@/components/synapse-logo"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/context/AuthContext"
 import { useMarketConnection } from "@/context/MarketDataContext"
@@ -138,9 +138,7 @@ export function Sidebar({
             onClick={onClose}
             className="flex items-center gap-2.5 min-w-0"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
-              <Zap className="h-4 w-4" />
-            </div>
+            <SynapseLogo className="h-9 w-9" />
             {!isCompact && (
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">

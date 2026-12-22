@@ -3,7 +3,8 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Eye, EyeOff, Zap, AlertCircle } from "lucide-react"
+import { Eye, EyeOff, AlertCircle } from "lucide-react"
+import { SynapseLogo } from "@/components/synapse-logo"
 import { useAuth } from "@/context/AuthContext"
 
 export default function LoginPage() {
@@ -50,9 +51,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
           <Link href="/landing" className="inline-flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
-              <Zap className="h-4 w-4" />
-            </div>
+            <SynapseLogo className="h-10 w-10" />
             <span className="text-xl font-bold tracking-tight">SYNAPSE 2.0</span>
           </Link>
           <h1 className="text-2xl font-bold">Welcome back</h1>

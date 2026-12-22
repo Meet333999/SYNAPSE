@@ -26,6 +26,14 @@ export const metadata: Metadata = {
   description:
     "Multimodal AI-powered cryptocurrency forecasting and market intelligence integrating Amazon Chronos-2 & Chronos-3, PELT regime detection, live Binance data, and Gemini analysis.",
   keywords: "crypto, bitcoin, chronos-2, chronos-3, forecasting, portfolio, AI, market intelligence",
+  icons: {
+    icon: [
+      { url: "/icon-light.png", media: "(prefers-color-scheme: light)", type: "image/png" },
+      { url: "/icon-dark.png", media: "(prefers-color-scheme: dark)", type: "image/png" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/apple-icon.png",
+  },
 }
 
 export default function RootLayout({

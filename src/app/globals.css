@@ -613,3 +613,17 @@ button:active:not(:disabled) {
 button, a[role="button"] {
   min-height: 36px;
 }
+
+/* Adaptive theme logo visibility */
+.logo-dark-only {
+  display: block;
+}
+.logo-light-only {
+  display: none;
+}
+.light .logo-dark-only {
+  display: none;
+}
+.light .logo-light-only {
+  display: block;
+}

@@ -3,7 +3,6 @@
 import Link from "next/link"
 import { useState, useEffect } from "react"
 import {
-  Zap,
   Activity,
   Brain,
   BarChart2,
@@ -12,6 +11,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
 } from "lucide-react"
+import { SynapseLogo } from "@/components/synapse-logo"
 
 const CAPABILITIES = [
   {
@@ -77,9 +77,7 @@ export default function LandingPage() {
       <nav className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
-              <Zap className="h-4 w-4" />
-            </div>
+            <SynapseLogo className="h-9 w-9" />
             <span className="font-bold text-lg tracking-tight">SYNAPSE</span>
             <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-secondary text-muted-foreground">
               2.0
